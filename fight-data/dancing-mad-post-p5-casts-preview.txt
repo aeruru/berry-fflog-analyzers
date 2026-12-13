@@ -1,0 +1,230 @@
+654 00:10.071, Ultima Repeater
+655 00:11.189, Ultima Repeater
+656 00:11.905, Ultima Repeater
+657 00:12.577, Ultima Repeater
+658 00:13.291, Ultima Repeater
+659 00:15.255, unknown_c652
+660 00:16.060, Fell Forces
+661 00:16.060, Fell Forces
+662 00:16.061, Fell Forces
+663 00:18.426, unknown_c652
+664 00:19.231, Fell Forces
+665 00:19.231, Fell Forces
+666 00:19.231, Fell Forces
+667 00:21.554, unknown_c652
+668 00:22.359, Fell Forces
+669 00:22.359, Fell Forces
+670 00:22.359, Fell Forces
+671 00:24.236, unknown_c183
+672 00:24.236, unknown_c183
+673 00:24.771, unknown_c183 (begin cast)
+674 00:25.263, unknown_c183
+675 00:25.263, unknown_c183
+676 00:26.247, unknown_c183
+677 00:26.247, unknown_c183
+678 00:27.273, unknown_c183
+679 00:27.273, unknown_c183
+680 00:27.630, Flood
+681 00:28.658, Chaotic Flood
+682 00:28.747, Flood
+683 00:28.747, Flood
+684 00:29.642, Chaotic Flood
+685 00:29.775, Flood
+686 00:29.775, Flood
+687 00:30.669, Chaotic Flood
+688 00:30.804, Flood
+689 00:30.804, Flood
+690 00:31.698, Chaotic Flood
+691 00:31.833, Flood
+692 00:31.833, Flood
+693 00:40.771, Maddening Orchestra
+694 00:41.663, Holy
+695 00:41.663, Holy
+696 00:41.663, Holy
+697 00:41.663, Flare
+698 00:41.663, Flare
+699 00:43.942, Maddening Orchestra
+700 00:44.837, Holy
+701 00:44.837, Holy
+702 00:44.837, Holy
+703 00:44.837, Chaotic Flare
+704 00:48.325, Chaotic Holy
+705 00:48.325, Flare Diffusion
+706 00:52.168, unknown_c652
+707 00:52.974, Fell Forces
+708 00:52.974, Fell Forces
+709 00:52.974, Fell Forces
+710 00:55.294, unknown_c652
+711 00:56.099, Fell Forces
+712 00:56.099, Fell Forces
+713 00:56.099, Fell Forces
+714 01:02.489, Celestriad
+715 01:10.985, Catastrophic Choice
+716 01:11.655, Thunder III
+717 01:11.655, Thunder III
+718 01:11.655, Blizzard III
+719 01:11.655, Fire III
+720 01:11.789, Quake
+721 01:17.691, Thunder III
+722 01:17.691, Blizzard III
+723 01:17.691, Blizzard III
+724 01:17.691, Fire III
+725 01:23.141, Catastrophic Choice
+726 01:23.721, Thunder III
+727 01:23.721, Blizzard III
+728 01:23.721, Fire III
+729 01:23.721, Fire III
+730 01:23.944, Tornado
+731 01:31.979, Ultima Repeater
+732 01:33.096, Ultima Repeater
+733 01:33.813, Ultima Repeater
+734 01:34.483, Ultima Repeater
+735 01:35.199, Ultima Repeater
+736 01:37.166, unknown_c652
+737 01:37.973, Fell Forces
+738 01:37.973, Fell Forces
+739 01:37.973, Fell Forces
+740 01:40.338, unknown_c652
+741 01:41.142, Fell Forces
+742 01:41.142, Fell Forces
+743 01:41.142, Fell Forces
+744 01:46.544, Stray Apocalypse
+745 01:46.544, Stray Apocalypse
+746 01:46.544, Stray Apocalypse
+747 01:47.169, Stray Apocalypse
+748 01:47.169, Stray Apocalypse
+749 01:47.660, Stray Apocalypse
+750 01:47.660, Stray Apocalypse
+751 01:48.153, Stray Apocalypse
+752 01:48.153, Stray Apocalypse
+753 01:48.644, Stray Apocalypse
+754 01:48.644, Stray Apocalypse
+755 01:49.045, Stray Apocalypse
+756 01:49.045, Stray Apocalypse
+757 01:49.179, Stray Apocalypse
+758 01:49.179, Stray Apocalypse
+759 01:49.670, Stray Apocalypse
+760 01:49.670, Stray Apocalypse
+761 01:49.670, Stray Apocalypse
+762 01:49.670, Stray Apocalypse
+763 01:50.162, Stray Apocalypse
+764 01:50.162, Stray Apocalypse
+765 01:50.652, Stray Apocalypse
+766 01:50.697, Stray Apocalypse
+767 01:51.189, Stray Apocalypse
+768 01:51.234, Stray Apocalypse
+769 01:51.548, Stray Apocalypse
+770 01:51.548, Stray Apocalypse
+771 01:51.683, Stray Apocalypse
+772 01:51.771, Stray Apocalypse
+773 01:52.173, Stray Apocalypse
+774 01:52.173, Stray Apocalypse
+775 01:52.217, Stray Apocalypse
+776 01:52.262, Stray Apocalypse
+777 01:52.665, Stray Apocalypse
+778 01:52.709, Stray Apocalypse
+779 01:53.156, Stray Apocalypse
+780 01:53.246, Stray Apocalypse
+781 01:53.692, Stray Apocalypse
+782 01:53.781, Stray Apocalypse
+783 01:54.049, Stray Apocalypse
+784 01:54.049, Stray Apocalypse
+785 01:54.229, Stray Apocalypse
+786 01:54.273, Stray Apocalypse
+787 01:54.675, Stray Apocalypse
+788 01:54.675, Stray Apocalypse
+789 01:54.720, Stray Apocalypse
+790 01:54.810, Stray Apocalypse
+791 01:55.168, Stray Apocalypse
+792 01:55.168, Stray Apocalypse
+793 01:55.660, Stray Apocalypse
+794 01:55.705, Stray Apocalypse
+795 01:56.152, Stray Apocalypse
+796 01:56.198, Stray Apocalypse
+797 01:56.556, Stray Apocalypse
+798 01:56.556, Stray Apocalypse
+799 01:56.691, Stray Apocalypse
+800 01:56.735, Stray Apocalypse
+801 01:57.181, Stray Apocalypse
+802 01:57.181, Stray Apocalypse
+803 01:57.181, Stray Apocalypse
+804 01:57.225, Stray Apocalypse
+805 01:57.673, Stray Apocalypse
+806 01:57.673, Stray Apocalypse
+807 01:58.165, Stray Apocalypse
+808 01:58.165, Stray Apocalypse
+809 01:58.703, Stray Apocalypse
+810 01:58.703, Stray Apocalypse
+811 01:59.061, Stray Apocalypse
+812 01:59.061, Stray Apocalypse
+813 01:59.196, Stray Apocalypse
+814 01:59.240, Stray Apocalypse
+815 01:59.688, Stray Apocalypse
+816 01:59.688, Stray Apocalypse
+817 01:59.733, Stray Apocalypse
+818 01:59.733, Stray Apocalypse
+819 02:00.180, Stray Apocalypse
+820 02:00.180, Stray Apocalypse
+821 02:00.716, Stray Apocalypse
+822 02:00.716, Stray Apocalypse
+823 02:01.209, Stray Apocalypse
+824 02:01.254, Stray Apocalypse
+825 02:01.745, Stray Apocalypse
+826 02:01.745, Stray Apocalypse
+827 02:02.236, Stray Apocalypse
+828 02:02.236, Stray Apocalypse
+829 02:03.712, Stray Entropy
+830 02:04.609, Stray Entropy
+831 02:04.609, Stray Entropy
+832 02:04.609, Stray Entropy
+833 02:04.609, Stray Entropy
+834 02:04.609, Stray Entropy
+835 02:04.609, Stray Entropy
+836 02:04.609, Stray Entropy
+837 02:12.880, Maddening Orchestra
+838 02:13.773, Holy
+839 02:13.773, Holy
+840 02:13.773, Holy
+841 02:13.773, Flare
+842 02:13.773, Flare
+843 02:16.051, Maddening Orchestra
+844 02:16.947, Holy
+845 02:16.947, Holy
+846 02:16.947, Holy
+847 02:16.947, Chaotic Flare
+848 02:20.434, Flare Diffusion
+849 02:20.434, Chaotic Holy
+850 02:24.279, unknown_c652
+851 02:25.082, Fell Forces
+852 02:25.082, Fell Forces
+853 02:25.082, Fell Forces
+854 02:27.405, unknown_c652
+855 02:28.210, Fell Forces
+856 02:28.210, Fell Forces
+857 02:28.210, Fell Forces
+858 02:30.529, unknown_c652
+859 02:31.333, Fell Forces
+860 02:31.333, Fell Forces
+861 02:31.333, Fell Forces
+862 02:42.640, Forsaken
+863 02:47.691, Forsaken
+864 02:47.691, Forsaken Ground
+865 02:47.691, Forsaken Ground
+866 02:47.735, Forsaken Bonds
+867 02:50.820, Forsaken
+868 02:55.870, Forsaken Bonds
+869 02:55.870, Forsaken
+870 02:55.870, Forsaken Ground
+871 02:55.870, Forsaken Ground
+872 02:58.951, Forsaken
+873 03:04.001, Forsaken Bonds
+874 03:04.001, Forsaken
+875 03:04.001, Forsaken Ground
+876 03:04.001, Forsaken Ground
+877 03:07.082, Forsaken
+878 03:12.134, Forsaken Bonds
+879 03:12.134, Forsaken
+880 03:12.134, Forsaken Ground
+881 03:12.134, Forsaken Ground
+882 03:17.232, Forsaken Null (begin cast)
+883 03:43.195, Forsaken Null

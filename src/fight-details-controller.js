@@ -59,10 +59,20 @@ export function createFightDetailsController(dependencies) {
     }
 
     openPanelKeys.add(key);
-    renderLookupResult();
-    if (isCurrentFightDetailState(fightDetails.get(key), fight)) return;
+    if (isCurrentFightDetailState(fightDetails.get(key), fight)) {
+      renderLookupResult();
+      return;
+    }
 
-    fightDetails.delete(key);
+    const loading = attachFightFingerprint({ status: 'loading', progress: 0, stage: 'Checking pull cache…' }, fight);
+    fightDetails.set(key, loading);
+    renderLookupResult();
+    const advance = (progress, stage) => {
+      if (fightDetails.get(key) !== loading) return;
+      Object.assign(loading, { progress, stage });
+      renderLookupResult();
+    };
+    await new Promise((resolve) => setTimeout(resolve, 0));
     if (getUsingTestData()) {
       fightDetails.set(key, attachFightFingerprint(normalizeEmbeddedFightDetails(report, fight), fight));
       renderLookupResult();
@@ -76,8 +86,7 @@ export function createFightDetailsController(dependencies) {
       return;
     }
 
-    fightDetails.set(key, attachFightFingerprint({ status: 'loading' }, fight));
-    renderLookupResult();
+    advance(10, 'Fetching pull events…');
     try {
       const mitigationAbilityIds = [...new Set(getTrackedMitigations()
         .map((entry) => Number(entry.abilityId)))];
@@ -86,7 +95,10 @@ export function createFightDetailsController(dependencies) {
         fight.id,
         mitigationAbilityIds,
         getEncounterEventReferences(DANCING_MAD_ENCOUNTER_NAME),
+        { onEventProgress: (fraction) => advance(10 + 80 * fraction, 'Fetching pull events…') },
       );
+      advance(90, 'Processing mitigation events…');
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const normalizedDetails = attachFightFingerprint(normalizeFightDetails(rawDetails), fight);
       fightDetails.set(key, normalizedDetails);
       writeCachedFightDetails(report.code, fight, createRawFightDetailsCacheRecord(rawDetails, fight));
@@ -258,6 +270,7 @@ export function createFightDetailsController(dependencies) {
       onProgress?.({ completed, total, stage });
     };
     reportProgress(total > 0 ? 'Preparing fight details' : 'Fight details ready');
+    if (total > 0) await new Promise((resolve) => setTimeout(resolve, 0));
     if (getUsingTestData()) {
       for (const fight of initiallyUncachedFights) {
         fightDetails.set(

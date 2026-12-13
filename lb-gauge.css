@@ -1,0 +1,81 @@
+/* Party limit break gauge snapshots and pull history graphs. */
+
+.lb-gauge-panel {
+  padding: 16px;
+}
+
+.lb-gauge-panel h3 {
+  margin-top: 0;
+}
+
+.lb-gauge-controls label[hidden] {
+  display: none;
+}
+
+.lb-gauge-scroll {
+  overflow-x: auto;
+  padding: 0 12px 34px;
+}
+
+.lb-gauge-plot {
+  position: relative;
+}
+
+.lb-gauge-plot .special-views-mechanic-tick {
+  height: 90px;
+}
+
+.lb-gauge-plot .special-views-mechanic-label {
+  top: 94px;
+}
+
+.lb-gauge-plot .special-views-mechanic-tick.label-tier-1 .special-views-mechanic-label {
+  top: 105px;
+}
+
+.lb-gauge-row {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 70px minmax(0, 800px);
+  margin-block: 10px;
+}
+
+.lb-gauge-bars {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 300px;
+}
+
+.lb-gauge-bars > span {
+  background: var(--track);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  height: 12px;
+  overflow: hidden;
+}
+
+.lb-gauge-bars > span > span {
+  background: #facc15;
+  display: block;
+  height: 100%;
+}
+
+.lb-gauge-graph {
+  background: var(--track);
+  display: block;
+  height: 90px;
+  isolation: isolate;
+  width: 100%;
+}
+
+.lb-gauge-graph path {
+  fill: none;
+  mix-blend-mode: plus-lighter;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}

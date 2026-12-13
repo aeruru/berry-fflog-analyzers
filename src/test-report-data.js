@@ -81,7 +81,7 @@ export function createTestReportData(dependencies) {
           && Number(mitigation.startElapsedSeconds) < 30;
         const scenario = (reportIndex * 3 + Number(fight.id) + mitigationIndex) % 7;
         if (scenario === 0 && !isP1OnlyTemperanceSample) return [];
-        const castElapsedMs = isP1OnlyTemperanceSample
+        const baselineCastMs = isP1OnlyTemperanceSample
           ? startMs + 1_000 + (Number(fight.id) - 1) * 200
           : scenario === 1
             ? startMs - 3_200
@@ -94,7 +94,22 @@ export function createTestReportData(dependencies) {
                   : scenario === 5
                     ? (startMs + endMs) / 2
                     : startMs - 350;
-        if (castElapsedMs < 0 || castElapsedMs > durationMs) return [];
+        if (baselineCastMs < 0 || baselineCastMs > durationMs) return [];
+
+        // Stable per assignment, even if the report list is reordered.
+        const seed = `${report.code}:${fight.id}:${mitigation.assignedTo}:${mitigation.ability}:${mitigation.phase}:${mitigation.startElapsedSeconds}`;
+        let hash = 2166136261;
+        for (const character of seed) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
+        const jitterFraction = ((hash >>> 0) / 0xffffffff) * 2 - 1;
+        const offsetMs = baselineCastMs < startMs
+          ? baselineCastMs - startMs
+          : Math.max(0, baselineCastMs - endMs);
+        const jitterMs = isP1OnlyTemperanceSample ? 0
+          : Math.round(Math.abs(offsetMs) * 0.35 * jitterFraction);
+        const jitteredCastMs = baselineCastMs + jitterMs;
+        const castElapsedMs = jitteredCastMs >= 0 && jitteredCastMs <= durationMs
+          ? jitteredCastMs
+          : baselineCastMs;
         return [{
           type: 'cast',
           abilityGameID: Number(mitigation.abilityId),

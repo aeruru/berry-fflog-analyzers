@@ -1,0 +1,200 @@
+/* Death Recap popup, including its controls, event table, and HP display. */
+
+.fight-event-recap {
+  background:
+    linear-gradient(135deg, rgb(29 42 62 / 98%), rgb(14 23 38 / 98%));
+  border: 1px solid rgb(96 165 250 / 60%);
+  border-radius: 9px;
+  box-shadow: 0 18px 45px rgb(0 0 0 / 55%), 0 0 24px rgb(59 130 246 / 12%);
+  color: var(--ink);
+  max-width: calc(100vw - 16px);
+  min-width: min(760px, calc(100vw - 16px));
+  overflow: hidden;
+  pointer-events: none;
+  position: fixed;
+  z-index: 12000;
+}
+
+.fight-event-recap.is-pinned {
+  pointer-events: auto;
+}
+
+.fight-event-recap-heading {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.fight-event-recap-heading strong {
+  color: #f8fbff;
+  font-size: 0.8rem;
+}
+
+.fight-event-recap-heading span {
+  color: var(--muted);
+  font-size: 0.65rem;
+}
+
+.fight-event-recap-close {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 16px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  height: 16px;
+  justify-content: center;
+  line-height: 1;
+  margin-left: auto;
+  min-height: 16px;
+  padding: 0 0 1px;
+  width: 16px;
+}
+
+.fight-event-recap-close:hover,
+.fight-event-recap-close:focus-visible {
+  background: rgb(96 165 250 / 12%);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.fight-event-recap-scroll {
+  max-height: min(410px, calc(100vh - 80px));
+  overflow: auto;
+}
+
+.fight-event-recap table {
+  border-collapse: collapse;
+  min-width: 100%;
+  width: max-content;
+}
+
+.fight-event-recap th,
+.fight-event-recap td {
+  border-bottom: 1px solid rgb(148 163 184 / 16%);
+  padding: 5px 7px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.fight-event-recap th {
+  background: rgb(8 15 27 / 58%);
+  color: var(--muted);
+  font-size: 0.58rem;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+
+.fight-event-recap td {
+  font-size: 0.68rem;
+}
+
+.fight-event-recap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.fight-event-recap-empty {
+  color: var(--muted);
+  padding: 14px 10px !important;
+  text-align: center !important;
+}
+
+.fight-event-recap-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  text-align: right !important;
+}
+
+.fight-event-recap-amount.damage {
+  color: #fb7185;
+}
+
+.fight-event-recap-amount.heal {
+  color: #a7f3d0;
+}
+
+.fight-event-recap-overheal {
+  color: rgb(148 163 184 / 62%);
+  font-weight: 700;
+}
+
+.fight-event-recap-ability {
+  align-items: center;
+  display: flex;
+  gap: 5px;
+}
+
+.fight-event-recap-ability img {
+  border-radius: 2px;
+  height: 18px;
+  object-fit: contain;
+  width: 18px;
+}
+
+.fight-event-recap-hp {
+  min-width: 150px;
+  padding: 3px 6px !important;
+}
+
+.fight-event-recap-hp-bar {
+  background: rgb(148 163 184 / 16%);
+  border: 1px solid rgb(148 163 184 / 24%);
+  border-radius: 4px;
+  display: block;
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  min-height: 20px;
+  overflow: hidden;
+  padding: 2px 6px;
+  position: relative;
+  text-align: right;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
+}
+
+.fight-event-recap-hp-base,
+.fight-event-recap-hp-change,
+.fight-event-recap-shield {
+  bottom: 0;
+  left: 0;
+  position: absolute;
+  top: 0;
+}
+
+.fight-event-recap-hp-base {
+  background: #3fbd68;
+  width: var(--hp-base);
+}
+
+.fight-event-recap-hp-change {
+  background: #226b3c;
+  left: var(--hp-change-start);
+  width: var(--hp-change);
+}
+
+.fight-event-recap-shield {
+  background: #facc15;
+  height: 4px;
+  top: auto;
+  width: var(--shield-ratio);
+}
+
+.fight-event-recap-hp-label {
+  position: relative;
+  z-index: 1;
+}
+
+.fight-event-recap-shield-label {
+  color: #fde047;
+}
+
+.fight-event-recap .fight-event-status-icon {
+  height: 18px;
+  width: 18px;
+}

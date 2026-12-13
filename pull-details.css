@@ -1,0 +1,401 @@
+/* Pull cards, event tables, and status icons. */
+
+.fight-count-pill {
+  background: rgba(96, 165, 250, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  border-radius: 999px;
+  color: var(--link);
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.detailed-report-pull-summary {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+}
+
+.detailed-fight-list {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+
+.detailed-fight-card {
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  container-type: inline-size;
+  padding: 10px 12px;
+}
+
+.detailed-fight-card.highlighted {
+  border-color: rgba(16, 185, 129, 0.65);
+  box-shadow: inset 4px 0 0 rgba(16, 185, 129, 0.72);
+}
+
+.detailed-fight-top {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.detailed-fight-title {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.detailed-phase-tag {
+  border-radius: 5px;
+  color: #fff;
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  font-weight: 900;
+  padding: 5px 7px;
+}
+
+.detailed-fight-links a {
+  color: var(--link);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.detailed-fight-analyzer-links {
+  display: flex;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 9px;
+}
+
+.detailed-fight-link-group {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.detailed-fight-analyzer-links a {
+  align-items: center;
+  background: rgba(120, 174, 232, 0.1);
+  border: 1px solid rgba(120, 174, 232, 0.38);
+  border-radius: 4px;
+  color: var(--link);
+  display: inline-flex;
+  font-size: 0.72rem;
+  font-weight: 800;
+  height: 18px;
+  justify-content: center;
+  padding: 0 3px;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.detailed-fight-analyzer-links a:hover,
+.detailed-fight-analyzer-links a:focus-visible {
+  background: rgba(120, 174, 232, 0.22);
+  border-color: var(--link);
+  outline: none;
+}
+
+.detailed-fight-analyzer-links .analyzer-icon-link {
+  padding: 0;
+  width: 20px;
+}
+
+.fight-details-button {
+  box-shadow: 0 3px 10px rgba(79, 143, 214, 0.22);
+  font-size: 0.78rem;
+  min-height: 34px;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+
+.detailed-fight-meta {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: 0.76rem;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.detailed-fight-meta > strong {
+  margin-left: auto;
+}
+
+@property --best-pull-light-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 18px;
+}
+
+.fight-best-pull-badge {
+  --best-pull-light-width: 18px;
+  align-items: center;
+  background: radial-gradient(ellipse var(--best-pull-light-width) 18px at 7px 6px, #a7f3d0, #10b981 58%, #047857);
+  border: 1px solid rgba(167, 243, 208, 0.9);
+  border-radius: 999px;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.4);
+  box-sizing: border-box;
+  color: #073b2c;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 0.84rem;
+  height: 20px;
+  line-height: 1;
+  max-width: 20px;
+  overflow: hidden;
+  transition: width 160ms ease-out, max-width 160ms ease-out, box-shadow 160ms ease-out, --best-pull-light-width 160ms ease-out;
+  white-space: nowrap;
+  width: 20px;
+}
+
+.fight-best-pull-badge:hover,
+.fight-best-pull-badge:focus {
+  --best-pull-light-width: 62px;
+  box-shadow: 0 0 13px rgba(16, 185, 129, 0.55);
+  max-width: 78px;
+  outline: none;
+  width: 78px;
+}
+
+.fight-best-pull-icon {
+  align-items: center;
+  display: inline-flex;
+  flex: 0 0 18px;
+  height: 18px;
+  justify-content: center;
+}
+
+.fight-best-pull-label {
+  color: #000;
+  font-size: 0.72rem;
+  font-weight: 800;
+  opacity: 0;
+  padding: 0 3px;
+  transition: opacity 90ms ease-out 45ms;
+}
+
+.fight-best-pull-badge:hover .fight-best-pull-label,
+.fight-best-pull-badge:focus .fight-best-pull-label {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fight-best-pull-badge,
+  .fight-best-pull-label,
+  .special-views-loading-progress progress::-webkit-progress-value,
+  .special-views-loading-progress progress::-moz-progress-bar {
+    animation: none;
+    transition: none;
+  }
+}
+
+.detailed-fight-meta strong {
+  color: var(--ink);
+  justify-self: end;
+}
+
+.detailed-fight-meta strong.highlighted {
+  color: #34d399;
+}
+
+.boss-health-bar {
+  background: var(--track);
+  border-radius: 999px;
+  height: 13px;
+  margin-top: 7px;
+  overflow: hidden;
+}
+
+.boss-health-bar > div {
+  background: linear-gradient(90deg, #ad4960, #a97916);
+  border-radius: inherit;
+  height: 100%;
+  min-width: 4px;
+}
+
+.boss-health-bar.highlighted > div {
+  background: linear-gradient(90deg, var(--accent), #10b981);
+}
+
+.detailed-empty-state {
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin: 0;
+  padding: 12px;
+  text-align: center;
+}
+
+.fight-details-panel,
+.fight-mitigation-panel {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 14px;
+  overflow: visible;
+  padding-top: 12px;
+}
+
+.fight-details-panel > .fight-event-table-scroll,
+.fight-mitigation-panel > .mitigation-tracker {
+  margin-inline: auto;
+  width: max-content;
+}
+
+.fight-details-panel > .fight-timeline + .fight-event-table-scroll {
+  margin-top: 18px;
+}
+
+.fight-panels.side-by-side {
+  align-items: start;
+  border-top: 1px solid var(--line);
+  column-gap: 24px;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  justify-content: center;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.fight-panels.side-by-side > .fight-details-panel,
+.fight-panels.side-by-side > .fight-mitigation-panel {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+/* Let the timeline span the complete combined panel while only the exact-value
+   table occupies the left side of the table/mitigation comparison row. */
+.fight-panels.side-by-side > .fight-details-panel {
+  display: contents;
+}
+
+.fight-panels.side-by-side > .fight-details-panel > .fight-timeline {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin-bottom: 18px;
+  width: 100%;
+}
+
+.fight-panels.side-by-side > .fight-details-panel > .fight-event-table-scroll {
+  align-self: start;
+  grid-column: 1;
+  grid-row: 2;
+  margin-top: 0;
+}
+
+.fight-panels.side-by-side > .fight-mitigation-panel {
+  border-left: 1px solid var(--line);
+  grid-column: 2;
+  grid-row: 2;
+  padding-left: 24px;
+}
+
+.fight-details-table {
+  border-collapse: collapse;
+  color: var(--ink);
+  table-layout: auto;
+  width: auto;
+}
+
+.fight-event-table-scroll {
+  max-width: min(100%, calc(100vw - 48px));
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.fight-event-debuffs-heading {
+  position: relative;
+  text-align: center !important;
+}
+
+.fight-event-debuffs-heading::after {
+  border-left: 1px solid color-mix(in srgb, var(--line) 52%, transparent);
+  bottom: 0;
+  content: '';
+  height: 5px;
+  left: var(--debuff-divider-offset, 50%);
+  position: absolute;
+}
+
+.fight-event-debuffs-cell.player {
+  border-left: 1px solid color-mix(in srgb, var(--line) 52%, transparent);
+}
+
+.fight-event-status-list {
+  align-items: center;
+  display: inline-flex;
+  gap: 1px;
+}
+
+.fight-event-statuses-cell {
+  padding-inline: 3px !important;
+}
+
+.fight-event-status-icon {
+  border-radius: 2px;
+  display: inline-grid;
+  height: 22px;
+  object-fit: contain;
+  place-items: center;
+  vertical-align: middle;
+  width: 22px;
+}
+
+.fight-event-status-icon.fallback {
+  image-rendering: pixelated;
+}
+
+.fight-event-status-tooltip {
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 7px 18px rgb(0 0 0 / 35%);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  max-width: min(240px, calc(100vw - 16px));
+  padding: 5px 7px;
+  pointer-events: none;
+  position: fixed;
+  text-align: center;
+  white-space: pre-line;
+  z-index: 13000;
+}
+
+.fight-details-table th,
+.fight-details-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 9px 7px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.fight-details-table th {
+  color: var(--muted);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.fight-event-annotated-row {
+  cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.fight-event-annotated-row:hover,
+.fight-event-annotated-row:focus-visible,
+.fight-event-annotated-row.fight-event-recap-pinned {
+  background: rgb(96 165 250 / 8%);
+  box-shadow: inset 3px 0 0 var(--accent);
+  outline: none;
+}

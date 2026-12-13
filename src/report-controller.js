@@ -17,6 +17,7 @@ export function createReportController(dependencies) {
     fetchCurrentFflogsUser,
     fetchReportByCode,
     fetchWeeklyReports,
+    findLatestPlayerReport,
     getCurrentUser,
     getDancingMadMitigations,
     getBestDmuPull,
@@ -38,6 +39,7 @@ export function createReportController(dependencies) {
     parseFflogsReportCode,
     renderAccount,
     renderLookupResult,
+    retainReportView,
     setBusy,
     setCurrentUser,
     setFightDetails,
@@ -52,6 +54,7 @@ export function createReportController(dependencies) {
     setStatus,
     setUsingTestData,
     startupNavigation,
+    readStartupNavigation,
     updateNavigationQuery,
   } = dependencies;
 
@@ -65,6 +68,7 @@ export function createReportController(dependencies) {
       await loadDancingMadMitigations();
       await loadMitigationCooldowns();
       const token = await completeFflogsLogin();
+      if (token) Object.assign(startupNavigation, readStartupNavigation());
       if (token) setStatus('FFLogs login complete. Loading your account...');
       if (startupNavigation?.useTestData) {
         await enableTestData();
@@ -79,7 +83,11 @@ export function createReportController(dependencies) {
         setStatus('Ready to query FFLogs.');
         setReportsStatus(formatLoadedReportsStatus(reports.length));
       }
-      if (startupNavigation?.report) {
+      if (startupNavigation.findLastReportWithPlayer !== null) {
+        renderAccount();
+        renderReports();
+        await openLatestPlayerReport(startupNavigation.findLastReportWithPlayer);
+      } else if (startupNavigation?.report) {
         elements.reportSearchInput.value = startupNavigation.report;
         await searchForReport({ preventDefault() {} });
       }
@@ -90,6 +98,47 @@ export function createReportController(dependencies) {
       setBusy(false);
       renderAccount();
       renderReports();
+    }
+  }
+
+  async function openLatestPlayerReport(player) {
+    if (!player) {
+      setLookupStatus('Enter a player name in findlastreportwithplayer.', true);
+      return;
+    }
+    const currentUser = getCurrentUser();
+    const usingTestData = getUsingTestData();
+    if (!usingTestData && !currentUser) {
+      setLookupStatus('Log in to FFLogs to find the latest report for this player.');
+      return;
+    }
+
+    setLookupStatus(`Looking for ${player}’s latest Dancing Mad report…`);
+    try {
+      const report = await findLatestPlayerReport(
+        usingTestData ? null : currentUser.id, player, isDmuPull, getReports(),
+        ({ completed, total }) => {
+          setLookupStatus(`Looking for ${player}… Checked ${completed} of ${total} reports.`);
+        },
+      );
+      if (!report) {
+        setLookupStatus(`No Dancing Mad report with ${player} was found ${usingTestData ? 'in test data' : 'in the last seven days'}.`, true);
+        return;
+      }
+
+      startupNavigation.report = report.code;
+      loadKnownReport(report);
+      updateNavigationQuery({
+        clearPlayerReportLookup: true,
+        report: report.code,
+        player: startupNavigation.player || null,
+        hardcodedView: startupNavigation.hardcodedView || null,
+        start: startupNavigation.playerActionsStart || null,
+        phaseAnchor: startupNavigation.playerActionsPhaseAnchor || null,
+        ...startupNavigation.playerActionsFilters,
+      });
+    } catch (error) {
+      setLookupStatus(`Could not find the latest report for ${player}: ${error.message}`, true);
     }
   }
 
@@ -288,7 +337,11 @@ export function createReportController(dependencies) {
     }
   }
 
-  function loadKnownReport(report) {
+  function loadKnownReport(report, retainView = false) {
+    const current = getSelectedReport();
+    if (retainView && current && current.code !== report.code) {
+      retainReportView(current.code, report.code);
+    }
     setSelectedReport(report);
     updateNavigationQuery({ report: report.code, view: null });
     setOpenFightDetailKeys(new Set());
@@ -342,12 +395,12 @@ export function createReportController(dependencies) {
     article.tabIndex = 0;
     article.setAttribute('aria-label', `Load report ${report.code}`);
     article.addEventListener('click', (event) => {
-      if (!event.target.closest('a')) loadKnownReport(report);
+      if (!event.target.closest('a')) loadKnownReport(report, event.shiftKey);
     });
     article.addEventListener('keydown', (event) => {
       if (event.target === article && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
-        loadKnownReport(report);
+        loadKnownReport(report, event.shiftKey);
       }
     });
     const identity = document.createElement('div');

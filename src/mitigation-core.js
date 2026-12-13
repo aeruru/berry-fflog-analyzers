@@ -31,7 +31,8 @@ export function createMitigationCore(dependencies) {
           .filter((fight) => Number(fight.encounterID) === DMU_ENCOUNTER_ID);
         await ensureReportFightDetails(report, fights);
   
-        for (const fight of fights) {
+        for (const [index, fight] of fights.entries()) {
+          if (index % 4 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
           const state = getFightDetails().get(`${report.code}:${fight.id}`);
           if (!state || state.status !== 'ready') continue;
           for (const result of evaluatePartySlotMitigations(fight, state, mitigation.assignedTo)) {

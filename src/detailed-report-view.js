@@ -10,6 +10,7 @@ export function createDetailedReportViewModule(dependencies) {
     formatFightDuration,
     formatFightStartTime,
     formatReportDateRange,
+    getAnalyzerSelection,
     getBestDmuPull,
     getDancingMadMechanic,
     getDancingMadPhase,
@@ -17,6 +18,7 @@ export function createDetailedReportViewModule(dependencies) {
     getFightDuration,
     getIsShiftHeld,
     getLinkedReportView,
+    getLinkedPullSummaryPhase,
     getOpenFightDetailKeys,
     getOpenFightMitigationKeys,
     getPullColorClass,
@@ -40,6 +42,7 @@ export function createDetailedReportViewModule(dependencies) {
   // each report remembers its last shell view and phase filter, while the
   // individual view modules retain their own detailed controls in memory.
   const selectedViewByReport = new Map();
+  const transferredAnalyzers = new Map();
   const selectedPhaseByReport = new Map();
   const reportViewAliases = new Map([
     ['pull summaries', 'pull-summaries'],
@@ -48,6 +51,7 @@ export function createDetailedReportViewModule(dependencies) {
     ['mitigation-graphs', 'mitigation-graphs'],
     ['player actions per pull', 'player-actions'],
     ['player-actions', 'player-actions'],
+    ['analyzers', 'special-views'],
     ['special hardcoded views', 'special-views'],
     ['special-views', 'special-views'],
   ]);
@@ -57,10 +61,21 @@ export function createDetailedReportViewModule(dependencies) {
     return reportViewAliases.get(linkedView) ?? 'pull-summaries';
   }
 
-  function createDetailedReportView(report) {
+  function retainReportView(sourceCode, destinationCode) {
+    const view = selectedViewByReport.get(sourceCode) ?? getInitialReportView(sourceCode);
+    selectedViewByReport.set(destinationCode, view);
+    if (view === 'special-views') {
+      transferredAnalyzers.set(destinationCode, getAnalyzerSelection(sourceCode) ?? {});
+    }
+  }
+
+  function createDetailedReportView(report, pendingPreview = null) {
     const article = document.createElement('article');
     article.className = 'detailed-report-card';
-    const selectedPhase = selectedPhaseByReport.get(report.code) ?? 'all';
+    const linkedPhase = getLinkedPullSummaryPhase(report.code);
+    const selectedPhase = selectedPhaseByReport.get(report.code)
+      ?? (['clears', '1', '2', '3', '4', '5'].includes(linkedPhase) ? linkedPhase : 'all');
+    selectedPhaseByReport.set(report.code, selectedPhase);
     setSelectedReportPhase(selectedPhase);
   
     const fights = report.fights.filter(isDmuPull)
@@ -115,13 +130,19 @@ export function createDetailedReportViewModule(dependencies) {
       new Option('Pull Summaries', 'pull-summaries'),
       new Option('All Mit Graphs', 'mitigation-graphs'),
       new Option('Player Actions per Pull', 'player-actions'),
-      new Option('Special Hardcoded Views', 'special-views'),
+      new Option('Analyzers', 'special-views'),
     );
     viewSelect.value = selectedViewByReport.get(report.code) ?? getInitialReportView(report.code);
     selectedViewByReport.set(report.code, viewSelect.value);
+    const openPulls = (keys) => fights
+      .filter((fight) => keys.has(`${report.code}:${fight.id}`))
+      .map((fight) => Number(fight.id)).sort((a, b) => a - b).join(',');
     updateNavigationQuery({
       report: report.code,
       view: viewSelect.options[viewSelect.selectedIndex].text,
+      pullSummaryPhase: selectedPhase,
+      openMitigationPulls: openPulls(getOpenFightMitigationKeys()),
+      openEventPulls: openPulls(getOpenFightDetailKeys()),
     });
     viewSelect.addEventListener('change', () => {
       selectedViewByReport.set(report.code, viewSelect.value);
@@ -174,7 +195,7 @@ export function createDetailedReportViewModule(dependencies) {
       const loading = document.createElement('p');
       loading.className = 'detailed-empty-state';
       loading.textContent = 'Loading selected report view…';
-      viewHost.append(loading);
+      viewHost.append(pendingPreview ?? loading);
       queueMicrotask(() => {
         if (!viewHost.isConnected) return;
         if (selectedView === 'mitigation-graphs') {
@@ -182,7 +203,9 @@ export function createDetailedReportViewModule(dependencies) {
         } else if (selectedView === 'player-actions') {
           void showReportPlayerActionsOverview(report, viewSelect, viewHost);
         } else if (selectedView === 'special-views') {
-          void showSpecialHardcodedViews(report, viewSelect, viewHost);
+          const transfer = transferredAnalyzers.get(report.code);
+          transferredAnalyzers.delete(report.code);
+          void showSpecialHardcodedViews(report, viewSelect, viewHost, transfer);
         }
       });
     }
@@ -302,6 +325,15 @@ export function createDetailedReportViewModule(dependencies) {
       blackHoleLink.setAttribute('aria-label', 'Black Hole analyzer');
       blackHoleLink.title = 'Black Hole analyzer';
       analyzerItems.push(blackHoleLink);
+    }
+    if (detailsOpen && Number(fight.lastPhase) >= 4) {
+      const kefkaSaysLink = createExternalLink(
+        'KS',
+        `https://analyzer.wtfdig.info/kefka-says?report=${encodeURIComponent(report.code)}&fight=${encodeURIComponent(fight.id)}`,
+      );
+      kefkaSaysLink.setAttribute('aria-label', 'Kefka Says analyzer');
+      kefkaSaysLink.title = 'Kefka Says analyzer';
+      analyzerItems.push(kefkaSaysLink);
     }
     if (analyzerItems.length > 0) {
       analyzerLinks.append(createLinkGroup('Analyzers:', analyzerItems));
@@ -430,5 +462,6 @@ export function createDetailedReportViewModule(dependencies) {
   return {
     createDetailedReportView,
     filterReportFightsByOutcome,
+    retainReportView,
   };
 }

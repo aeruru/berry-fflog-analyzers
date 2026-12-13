@@ -14,6 +14,16 @@
       }
     </script>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="overview-dialog.css">
+    <link rel="stylesheet" href="player-actions.css">
+    <link rel="stylesheet" href="analyzers.css">
+    <link rel="stylesheet" href="mitigation-overview.css">
+    <link rel="stylesheet" href="pull-details.css">
+    <link rel="stylesheet" href="mitigation-tracker.css">
+    <link rel="stylesheet" href="fight-timeline.css">
+    <link rel="stylesheet" href="reports.css">
+    <link rel="stylesheet" href="fight-event-recap.css">
+    <link rel="stylesheet" href="lb-gauge.css">
   </head>
   <body>
     <main class="app-shell">
@@ -33,6 +43,7 @@
             <button id="authButton" type="button">Log in to FFLogs</button>
             <p class="auth-state" id="authState">Not logged in</p>
             <p class="status-line" id="statusLine" role="status">Log in with FFLogs to get started.</p>
+            <p class="status-line error" id="fflogsRetryCountdown" hidden></p>
           </section>
 
           <section class="reports-panel" aria-labelledby="reportsTitle">
