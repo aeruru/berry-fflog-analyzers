@@ -406,5 +406,17 @@
     "elapsedSeconds": 0,
     "phase": 5,
     "mechanic": "Begin"
+  },
+  {
+    "time": "00:10.071",
+    "elapsedSeconds": 10.071,
+    "phase": 5,
+    "mechanic": "UR1"
+  },
+  {
+    "time": "00:27.630",
+    "elapsedSeconds": 27.630,
+    "phase": 5,
+    "mechanic": "Fld"
   }
 ]

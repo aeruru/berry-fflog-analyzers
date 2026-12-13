@@ -46,17 +46,9 @@
       {
         "phase": 5,
         "start": {
-          "type": "targetedEventAfterMechanic",
+          "type": "fixed",
           "relativeToPhase": 4,
-          "mechanic": "Enr",
-          "delaySeconds": 10,
-          "event": {
-            "eventTypes": [
-              "Begin Cast",
-              "Cast"
-            ],
-            "target": "Kefka"
-          }
+          "seconds": 155
         }
       }
     ]

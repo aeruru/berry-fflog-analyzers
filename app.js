@@ -12,6 +12,7 @@ import {
   fetchFightEventDetails,
   fetchReportByCode,
   fetchWeeklyReports,
+  findLatestPlayerReport,
 } from './src/fflogs.js';
 import { parseFflogsReportCode } from './src/report-search.js';
 import { createReportController } from './src/report-controller.js';
@@ -27,6 +28,7 @@ import { createFightDetailsCache } from './src/fight-details-cache.js';
 import { createFightDetailsController } from './src/fight-details-controller.js';
 import { createFightDataLoader } from './src/fight-data-loader.js';
 import { createDetailedReportViewModule } from './src/detailed-report-view.js';
+import { createAnalyzerPreview, normalizeAnalyzer, playerActionsPreviewKey } from './src/analyzer-reload-preview.js';
 import { createFightDetailsNormalizer } from './src/fight-details-normalizer.js';
 import { createFightEventExtractors } from './src/fight-event-extractors.js';
 import {
@@ -102,27 +104,51 @@ const startupNavigation = readStartupNavigation();
 function readStartupNavigation() {
   const parameters = new URLSearchParams(window.location.search);
   const report = String(parameters.get('report') ?? '').trim();
-  const rawView = report ? String(parameters.get('view') ?? '').trim() : '';
+  const findLastReportWithPlayer = parameters.get('findlastreportwithplayer')?.trim() ?? null;
+  const rawView = report || findLastReportWithPlayer ? String(parameters.get('view') ?? '').trim() : '';
   const view = rawView.replace(/^(['"])(.*)\1$/, '$2').trim();
   const normalizedView = normalizeLinkedReportView(view);
   const supportsPlayer = ['player-actions', 'special-views'].includes(normalizedView);
-  const player = supportsPlayer ? String(parameters.get('player') ?? '').trim() : '';
+  const player = supportsPlayer
+    ? String(parameters.get('player') ?? findLastReportWithPlayer ?? '').trim()
+    : '';
   return {
+    findLastReportWithPlayer,
     useTestData: String(parameters.get('test-data') ?? 'false').toLowerCase() === 'true',
     report,
     view,
     normalizedView,
+    pullSummaryPhase: parameters.get('phase-filter'),
+    openMitigationPulls: readPullIds(parameters.get('open-mits')),
+    openEventPulls: readPullIds(parameters.get('open-events')),
     player,
+    playerActionsFilters: normalizedView === 'player-actions' ? {
+      sortPullsByPullOrder: readBooleanQuery(parameters.get('sortpullsbypullorder')),
+      highlightedAbilities: parameters.get('highlightedabilities'),
+      hideUnhighlightedActions: readBooleanQuery(parameters.get('hideunhighlightedactions')),
+    } : {},
     playerActionsStart: normalizedView === 'player-actions'
       ? String(parameters.get('start') ?? '').trim()
       : '',
     playerActionsPhaseAnchor: normalizedView === 'player-actions'
       ? String(parameters.get('phase-anchor') ?? '').trim()
       : '',
-    hardcodedView: normalizedView === 'special-views' && player
+    hardcodedView: normalizedView === 'special-views'
+      && (player || normalizeAnalyzer(parameters.get('hardcoded-view')) === 'lb-gauge')
       ? String(parameters.get('hardcoded-view') ?? '').trim()
       : '',
   };
+}
+
+function readPullIds(value) {
+  return new Set((value ?? '').split(',').map(Number)
+    .filter((id) => Number.isSafeInteger(id) && id > 0));
+}
+
+function readBooleanQuery(value) {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return undefined;
 }
 
 function normalizeLinkedReportView(view) {
@@ -130,20 +156,28 @@ function normalizeLinkedReportView(view) {
     ['pull summaries', 'pull-summaries'], ['pull-summaries', 'pull-summaries'],
     ['all mit graphs', 'mitigation-graphs'], ['mitigation-graphs', 'mitigation-graphs'],
     ['player actions per pull', 'player-actions'], ['player-actions', 'player-actions'],
-    ['special hardcoded views', 'special-views'], ['special-views', 'special-views'],
+    ['analyzers', 'special-views'], ['special hardcoded views', 'special-views'], ['special-views', 'special-views'],
   ]).get(String(view ?? '').trim().toLowerCase()) ?? '';
 }
 
 function updateNavigationQuery({
   testData,
+  clearPlayerReportLookup = false,
   report,
   view,
   player,
   hardcodedView,
   start,
   phaseAnchor,
+  sortPullsByPullOrder,
+  highlightedAbilities,
+  hideUnhighlightedActions,
+  pullSummaryPhase,
+  openMitigationPulls,
+  openEventPulls,
 } = {}) {
   const url = new URL(window.location.href);
+  if (clearPlayerReportLookup) url.searchParams.delete('findlastreportwithplayer');
   if (typeof testData === 'boolean') url.searchParams.set('test-data', String(testData));
   if (report === null) url.searchParams.delete('report');
   else if (report !== undefined) url.searchParams.set('report', report);
@@ -151,13 +185,23 @@ function updateNavigationQuery({
   else if (view !== undefined && url.searchParams.has('report')) url.searchParams.set('view', view);
   if (!url.searchParams.has('report')) url.searchParams.delete('view');
   const normalizedView = normalizeLinkedReportView(url.searchParams.get('view'));
+  for (const [key, value] of [
+    ['phase-filter', pullSummaryPhase],
+    ['open-mits', openMitigationPulls],
+    ['open-events', openEventPulls],
+  ]) {
+    if (normalizedView !== 'pull-summaries' || value === '') url.searchParams.delete(key);
+    else if (value !== undefined) url.searchParams.set(key, value);
+  }
   if (!['player-actions', 'special-views'].includes(normalizedView)) {
     url.searchParams.delete('player');
     url.searchParams.delete('hardcoded-view');
   } else {
     if (player === null) url.searchParams.delete('player');
     else if (player !== undefined) url.searchParams.set('player', player);
-    if (normalizedView !== 'special-views' || !url.searchParams.get('player')) {
+    const nextAnalyzer = hardcodedView === undefined ? url.searchParams.get('hardcoded-view') : hardcodedView;
+    if (normalizedView !== 'special-views'
+      || (!url.searchParams.get('player') && normalizeAnalyzer(nextAnalyzer) !== 'lb-gauge')) {
       url.searchParams.delete('hardcoded-view');
     } else if (hardcodedView === null) url.searchParams.delete('hardcoded-view');
     else if (hardcodedView !== undefined) url.searchParams.set('hardcoded-view', hardcodedView);
@@ -170,6 +214,14 @@ function updateNavigationQuery({
     else if (start !== undefined) url.searchParams.set('start', start);
     if (phaseAnchor === null) url.searchParams.delete('phase-anchor');
     else if (phaseAnchor !== undefined) url.searchParams.set('phase-anchor', phaseAnchor);
+  }
+  for (const [key, value] of [
+    ['sortpullsbypullorder', sortPullsByPullOrder],
+    ['highlightedabilities', highlightedAbilities],
+    ['hideunhighlightedactions', hideUnhighlightedActions],
+  ]) {
+    if (normalizedView !== 'player-actions' || value === null) url.searchParams.delete(key);
+    else if (value !== undefined) url.searchParams.set(key, String(value));
   }
   window.history.replaceState(null, '', url);
 }
@@ -297,6 +349,7 @@ const {
   updateSelectedReportReloadButton,
   updateShiftSensitiveButtons,
 } = createReportController({
+  retainReportView: (...args) => retainReportView(...args),
   CHECK_PULLS_TOOLTIP,
   CHECK_REPORTS_TOOLTIP,
   RELOAD_PULLS_TOOLTIP,
@@ -313,6 +366,7 @@ const {
   fetchCurrentFflogsUser,
   fetchReportByCode,
   fetchWeeklyReports,
+  findLatestPlayerReport,
   getBestDmuPull,
   getCurrentUser: () => currentUser,
   getDancingMadMitigations: () => dancingMadMitigations,
@@ -348,6 +402,7 @@ const {
   setStatus: (...args) => setStatus(...args),
   setUsingTestData: (value) => { usingTestData = value; },
   startupNavigation,
+  readStartupNavigation,
   updateNavigationQuery,
 });
 
@@ -415,7 +470,15 @@ const {
 const {
   createDetailedReportView,
   filterReportFightsByOutcome,
+  retainReportView,
 } = createDetailedReportViewModule({
+  getLinkedPullSummaryPhase: (reportCode) => (
+    startupNavigation.report === reportCode && ['pull-summaries', ''].includes(startupNavigation.normalizedView)
+      ? startupNavigation.pullSummaryPhase
+      : null
+  ),
+  getAnalyzerSelection: (...args) => getAnalyzerSelection(...args),
+  getUsingTestData: () => usingTestData,
   createBestPullBadge,
   createExternalLink,
   createFightDetailsPanel,
@@ -456,10 +519,17 @@ const {
 
 const {
   clearSpecialHardcodedViewState,
+  getAnalyzerSelection,
   createPlayerActionTimelinePreview,
   showReportPlayerActionsOverview,
   showSpecialHardcodedViews,
 } = createPlayerActionsOverview({
+  createMitigationHistoryCard: (...args) => createMitigationHistoryCard(...args),
+  evaluatePartySlotMitigations,
+  getLinkedPlayerActionsFilters: (reportCode) => (
+    startupNavigation.report === reportCode ? startupNavigation.playerActionsFilters : {}
+  ),
+  getUsingTestData: () => usingTestData,
   attachFightEventStatusTooltip,
   createBestPullBadge,
   createFightEventStatusFallback,
@@ -601,6 +671,7 @@ const {
 
 const {
   closeOpenMitigationHistoryPopups,
+  createMitigationHistoryCard,
   createMitigationHistorySummary,
   createMitigationHistoryTable,
   mitigationIdentity,
@@ -609,6 +680,10 @@ const {
   positionOpenMitigationHistoryPopup,
   showReportMitigationHistoryOverview,
 } = createMitigationHistory({
+  ensureReportFightDetails,
+  isDmuPull,
+  attachFightEventStatusTooltip,
+  getUsingTestData: () => usingTestData,
   PARTY_SLOT_ORDER,
   createBestPullBadge,
   createPlayerActionTimelinePreview,
@@ -744,7 +819,48 @@ renderThemeButton();
 renderDetailsViewControl();
 updateRefreshReportsButton(false);
 installCacheExportControl();
-initialize();
+
+const retryCountdown = document.querySelector('#fflogsRetryCountdown');
+let retryCountdownTimer;
+document.addEventListener('fflogs-rate-limit', ({ detail: retryAt }) => {
+  clearInterval(retryCountdownTimer);
+  const retryTime = new Date(retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const updateCountdown = () => {
+    const secondsLeft = Math.ceil((retryAt - Date.now()) / 1000);
+    if (secondsLeft <= 0) {
+      clearInterval(retryCountdownTimer);
+      retryCountdown.hidden = true;
+      return;
+    }
+    const minutes = Math.floor(secondsLeft / 60);
+    const seconds = String(secondsLeft % 60).padStart(2, '0');
+    retryCountdown.textContent = `Retry at ${retryTime} (${minutes}:${seconds} remaining).`;
+    retryCountdown.hidden = false;
+  };
+  retryCountdownTimer = setInterval(updateCountdown, 1000);
+  updateCountdown();
+});
+
+function createStartupPreview(navigation) {
+  if (navigation.findLastReportWithPlayer !== null
+    || (!navigation.useTestData && !isLoggedInToFflogs())) return null;
+  let player = navigation.player;
+  let key = normalizeAnalyzer(navigation.hardcodedView);
+  if (key === 'lb-gauge') player = '';
+  if (navigation.normalizedView === 'player-actions') {
+    key = playerActionsPreviewKey(navigation.playerActionsStart,
+      navigation.playerActionsPhaseAnchor, navigation.playerActionsFilters);
+  } else if (navigation.normalizedView === 'mitigation-graphs') {
+    player = 'All mitigations';
+    key = `mitigation-graphs:all:${selectedMitigationSlot}`;
+  }
+  return createAnalyzerPreview(navigation.report, player, key, navigation.useTestData);
+}
+const startupPreview = createStartupPreview(startupNavigation);
+if (startupPreview) elements.lookupResult.append(startupPreview);
+void initialize().finally(() => {
+  if (startupPreview?.parentNode === elements.lookupResult) startupPreview.remove();
+});
 
 function installCacheExportControl() {
   const isLocalDevelopment = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
@@ -840,13 +956,46 @@ function renderThemeButton() {
   elements.themeToggleButton.setAttribute('aria-label', `Switch to ${isLight ? 'dark' : 'light'} mode`);
 }
 
+let restoredLinkedPullPanels = false;
 function renderLookupResult() {
+  if (!restoredLinkedPullPanels && selectedReport?.code === startupNavigation.report
+    && ['pull-summaries', ''].includes(startupNavigation.normalizedView)) {
+    restoredLinkedPullPanels = true;
+    const report = selectedReport;
+    const linkedFights = report.fights.filter((fight) => {
+      if (!isDmuPull(fight)) return false;
+      const id = Number(fight.id);
+      const key = `${report.code}:${fight.id}`;
+      if (startupNavigation.openMitigationPulls.has(id)) openFightMitigationKeys.add(key);
+      if (startupNavigation.openEventPulls.has(id)) openFightDetailKeys.add(key);
+      return openFightMitigationKeys.has(key) || openFightDetailKeys.has(key);
+    });
+    if (linkedFights.length) {
+      void ensureReportFightDetails(report, linkedFights).catch((error) => {
+        if (selectedReport?.code !== report.code) return;
+        for (const fight of linkedFights) {
+          const key = `${report.code}:${fight.id}`;
+          if (fightDetails.get(key)?.status !== 'ready') {
+            fightDetails.set(key, { status: 'error', error: error.message });
+          }
+        }
+      }).finally(() => {
+        if (selectedReport?.code === report.code) renderLookupResult();
+      });
+    }
+  }
   closeOpenMitigationHistoryPopups();
   clearPinnedFightEventRecap();
   renderDetailsViewControl();
-  updateWithSmoothHeight(elements.lookupResult, () => {
-    elements.lookupResult.replaceChildren(...(selectedReport ? [createDetailedReportView(selectedReport)] : []));
-  });
+  const pendingPreview = elements.lookupResult.querySelector(':scope > .lj1-reload-preview');
+  const update = () => {
+    const preview = selectedReport?.code === startupNavigation.report ? pendingPreview : null;
+    elements.lookupResult.replaceChildren(...(selectedReport
+      ? [createDetailedReportView(selectedReport, preview)]
+      : []));
+  };
+  if (pendingPreview) update();
+  else updateWithSmoothHeight(elements.lookupResult, update);
   scheduleTimelineCollisionCheck();
   scheduleResponsiveFightPanelLayout();
 }

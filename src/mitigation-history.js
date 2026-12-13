@@ -1,15 +1,21 @@
+import { fadeReloadPreview, saveAnalyzerPreview } from './analyzer-reload-preview.js';
+
 // Builds report-wide mitigation history summaries, tables, popups, and overview navigation.
 export function createMitigationHistory(dependencies) {
   const {
     PARTY_SLOT_ORDER,
+    attachFightEventStatusTooltip,
     createBestPullBadge,
     createPlayerActionTimelinePreview,
     createMitigationAbilityIcon,
     filterReportFightsByOutcome,
+    ensureReportFightDetails,
+    isDmuPull,
     formatFightDuration,
     getMitigationTimingStatusColor,
     getSelectedReportPhase,
     getTrackedMitigations,
+    getUsingTestData,
     interpolateColor,
     loadMitigationResultHistory,
     loadMitigationSlot,
@@ -65,6 +71,8 @@ export function createMitigationHistory(dependencies) {
         : `Phase ${phaseFilter} wipes`;
     loading.textContent = `Loading mitigation histories for ${phaseFilterLabel.toLowerCase()}…`;
     content.append(loading);
+    const reloadPreview = host?.querySelector(':scope > .lj1-reload-preview');
+    if (reloadPreview) content.append(reloadPreview);
     dialog.append(header, content);
     if (isEmbedded) {
       host.replaceChildren(dialog);
@@ -100,27 +108,9 @@ export function createMitigationHistory(dependencies) {
       const mitigationOrder = new Map(mitigations.map((mitigation, index) =>
         [mitigationIdentity(mitigation), index]));
   
-      const createHistoryCard = ({ mitigation, rows }) => {
-        const card = document.createElement('section');
-        card.className = 'mitigation-overview-card';
-        card.dataset.mitigationOrder = String(mitigationOrder.get(mitigationIdentity(mitigation)));
-        const cardHeader = document.createElement('div');
-        cardHeader.className = 'mitigation-overview-card-header';
-        const title = document.createElement('h4');
-        const abilityName = mitigation.nickname ?? mitigation.ability;
-        title.append(createMitigationAbilityIcon(mitigation.abilityId, abilityName), abilityName);
-        const details = document.createElement('span');
-        // History rows already contain the assignment window after its phase start has
-        // been resolved for a real pull. Use that fight-relative window in the header;
-        // the configured values alone are only offsets within the phase.
-        const representativeResult = rows[0]?.result;
-        const startMs = representativeResult?.startMs
-          ?? Number(mitigation.startElapsedSeconds) * 1000;
-        const endMs = representativeResult?.endMs
-          ?? Number(mitigation.endElapsedSeconds) * 1000;
-        details.textContent = `P${mitigation.phase} · ${mitigation.assignedTo} · ${formatFightDuration(startMs)}–${formatFightDuration(endMs)}`;
-        cardHeader.append(title, details);
-        card.append(cardHeader, createMitigationHistorySummary(rows), createMitigationHistoryTable(rows, report));
+      const createHistoryCard = (history) => {
+        const card = createMitigationHistoryCard(report, history.mitigation, history.rows);
+        card.dataset.mitigationOrder = String(mitigationOrder.get(mitigationIdentity(history.mitigation)));
         return card;
       };
   
@@ -146,6 +136,18 @@ export function createMitigationHistory(dependencies) {
 
       const phaseFilterNotice = document.createElement('p');
       phaseFilterNotice.className = 'mitigation-overview-filter-notice';
+      const progress = document.createElement('progress');
+      progress.className = 'report-load-progress';
+      progress.setAttribute('aria-label', 'Loading mitigation histories');
+      const detailsReady = ensureReportFightDetails(
+        report, filteredReport.fights.filter(isDmuPull), {
+          onProgress: ({ completed, total, stage }) => {
+            progress.max = Math.max(1, total);
+            progress.value = completed;
+            phaseFilterNotice.textContent = total ? `${stage} (${completed}/${total} pulls)` : stage;
+          },
+        },
+      );
       const getRoleMitigations = (role) => role === 'all'
         ? mitigations
         : mitigations.filter((mitigation) => mitigation.assignedTo === role);
@@ -163,6 +165,7 @@ export function createMitigationHistory(dependencies) {
       const loadRole = (role) => {
         if (!roleLoadPromises.has(role)) {
           roleLoadPromises.set(role, (async () => {
+            await detailsReady;
             const roleMitigations = getRoleMitigations(role);
             let processedCount = 0;
             for (const mitigation of roleMitigations) {
@@ -178,6 +181,8 @@ export function createMitigationHistory(dependencies) {
               }
               processedCount += 1;
               if (activeRole === role) {
+                progress.max = Math.max(1, roleMitigations.length);
+                progress.value = processedCount;
                 const roleLabel = role === 'all' ? '' : `${role} `;
                 phaseFilterNotice.textContent = `Loaded ${processedCount} of ${roleMitigations.length} ${roleLabel}mitigation windows · ${phaseFilterLabel}`;
               }
@@ -185,7 +190,22 @@ export function createMitigationHistory(dependencies) {
             }
           })());
         }
-        return roleLoadPromises.get(role).then(() => setFinishedRoleStatus(role));
+        return roleLoadPromises.get(role).then(() => {
+          if (!dialog.isConnected || activeRole !== role) return;
+          setFinishedRoleStatus(role);
+          progress.hidden = true;
+          fadeReloadPreview(reloadPreview);
+          if (phaseFilter === 'all') {
+            saveAnalyzerPreview(report, 'All mitigations', `mitigation-graphs:all:${role}`,
+              getUsingTestData(), strip);
+          }
+        }).catch((error) => {
+          roleLoadPromises.delete(role);
+          if (!dialog.isConnected || activeRole !== role) return;
+          reloadPreview?.remove();
+          progress.hidden = true;
+          phaseFilterNotice.textContent = `Could not load mitigation histories: ${error.message}`;
+        });
       };
   
       for (const role of ['all', ...configuredRoles]) {
@@ -196,7 +216,10 @@ export function createMitigationHistory(dependencies) {
         tab.dataset.mitigationSlot = role;
         tab.setAttribute('role', 'tab');
         tab.addEventListener('click', () => {
+          if (activeRole !== role) reloadPreview?.remove();
           activeRole = role;
+          progress.hidden = false;
+          progress.removeAttribute('value');
           setMitigationSlot(role);
           renderRole();
           phaseFilterNotice.textContent = `Loading ${role === 'all' ? '' : `${role} `}${phaseFilterLabel.toLowerCase()} mitigations…`;
@@ -206,14 +229,20 @@ export function createMitigationHistory(dependencies) {
       }
       phaseFilterNotice.textContent = `Loading ${activeRole === 'all' ? '' : `${activeRole} `}${phaseFilterLabel.toLowerCase()} mitigations…`;
       renderRole();
-      updateWithSmoothHeight(content, () => {
-        content.replaceChildren(tabs, phaseFilterNotice, strip);
-      });
+      if (reloadPreview) {
+        const layer = document.createElement('div');
+        layer.className = 'report-reload-preview-layer';
+        layer.append(strip, reloadPreview);
+        content.replaceChildren(tabs, phaseFilterNotice, progress, layer);
+      } else {
+        updateWithSmoothHeight(content, () => content.replaceChildren(tabs, phaseFilterNotice, progress, strip));
+      }
   
       // Only the active role is evaluated. Other roles are loaded on first selection,
       // avoiding a hidden all-role calculation whenever this report view opens.
       await loadRole(activeRole);
     } catch (error) {
+      reloadPreview?.remove();
       loading.textContent = `Could not load mitigation histories: ${error.message}`;
     }
   }
@@ -273,6 +302,14 @@ export function createMitigationHistory(dependencies) {
       },
     );
     preview.append(closeButton, timeline);
+    const previousCastMs = row.result.cooldownPreviousCast?.elapsedMs;
+    if (row.result.status === 'On cooldown' && Number.isFinite(previousCastMs)) {
+      const label = document.createElement('p');
+      label.textContent = getCooldownCastLabel(row.result);
+      preview.append(label, createPlayerActionTimelinePreview(
+        report, row.fight, playerName, previousCastMs - 15_000, previousCastMs + 15_000,
+      ));
+    }
     (tableRow.closest('dialog') ?? document.body).append(preview);
     openMitigationActionPreview = preview;
 
@@ -295,6 +332,11 @@ export function createMitigationHistory(dependencies) {
     if (!anchor) return;
     const tooltip = anchor.historyTooltip;
     if (tooltip) positionMitigationHistoryPopup(anchor, tooltip);
+  }
+
+  function getCooldownCastLabel(result) {
+    const mechanic = result.cooldownMechanic?.mechanic;
+    return `Last used at ${formatFightDuration(result.cooldownPreviousCast.elapsedMs)}${mechanic ? ` during ${mechanic}` : ''}.`;
   }
   
   function positionMitigationHistoryPopup(anchor, tooltip) {
@@ -321,6 +363,29 @@ export function createMitigationHistory(dependencies) {
     tooltip.style.top = `${top + window.scrollY}px`;
   }
   
+  function createMitigationHistoryCard(report, mitigation, rows, createCheck = null) {
+    const card = document.createElement('section');
+    card.className = 'mitigation-overview-card';
+    const cardHeader = document.createElement('div');
+    cardHeader.className = 'mitigation-overview-card-header';
+    const title = document.createElement('h4');
+    const abilityName = mitigation.nickname ?? mitigation.ability;
+    title.append(createMitigationAbilityIcon(mitigation.abilityId, abilityName), abilityName);
+    const details = document.createElement('span');
+    // History rows already contain the assignment window after its phase start has
+    // been resolved for a real pull. Use that fight-relative window in the header;
+    // the configured values alone are only offsets within the phase.
+    const representativeResult = rows[0]?.result;
+    const startMs = representativeResult?.startMs
+      ?? Number(mitigation.startElapsedSeconds) * 1000;
+    const endMs = representativeResult?.endMs
+      ?? Number(mitigation.endElapsedSeconds) * 1000;
+    details.textContent = `P${mitigation.phase} · ${mitigation.assignedTo} · ${formatFightDuration(startMs)}–${formatFightDuration(endMs)}`;
+    cardHeader.append(title, details);
+    card.append(cardHeader, createMitigationHistorySummary(rows), createMitigationHistoryTable(rows, report, createCheck));
+    return card;
+  }
+
   function createMitigationHistorySummary(rows) {
     const summary = document.createElement('div');
     summary.className = 'mitigation-history-summary';
@@ -774,7 +839,7 @@ export function createMitigationHistory(dependencies) {
     return rgbColor(red);
   }
   
-  function createMitigationHistoryTable(rows, report = null) {
+  function createMitigationHistoryTable(rows, report = null, createCheck = null) {
     if (rows.length === 0) {
       const empty = document.createElement('span');
       empty.textContent = 'No pulls reached this assignment.';
@@ -783,7 +848,9 @@ export function createMitigationHistory(dependencies) {
     const table = document.createElement('table');
     table.className = 'mitigation-history-table';
     const headRow = document.createElement('tr');
-    for (const label of ['#', 'Badge', 'Player', 'Result']) {
+    const columns = ['#', 'Badge', 'Player', 'Result'];
+    if (createCheck) columns.push('In range');
+    for (const label of columns) {
       const heading = document.createElement('th');
       heading.scope = 'col';
       heading.textContent = label;
@@ -824,13 +891,15 @@ export function createMitigationHistory(dependencies) {
       resultCell.textContent = row.result.status;
       if (row.result.statusColor) resultCell.style.setProperty('--timing-color', row.result.statusColor);
       if (row.result.status === 'On cooldown' && row.result.cooldownPreviousCast) {
-        resultCell.title = `Last used at ${formatFightDuration(
-          row.result.cooldownPreviousCast.elapsedMs,
-        )}${row.result.cooldownMechanic?.mechanic
-          ? ` during ${row.result.cooldownMechanic.mechanic}`
-          : ''}.`;
+        attachFightEventStatusTooltip(resultCell, `On cooldown. ${getCooldownCastLabel(row.result)}`);
       }
       tableRow.append(pullCell, badgeCell, playerCell, resultCell);
+      if (createCheck) {
+        tableRow.dataset.practicePull = String(row.fight.id);
+        const checkCell = document.createElement('td');
+        checkCell.append(createCheck(row));
+        tableRow.append(checkCell);
+      }
       body.append(tableRow);
     }
     table.append(head, body);
@@ -857,6 +926,7 @@ export function createMitigationHistory(dependencies) {
   });
 
   return {
+    createMitigationHistoryCard,
     closeOpenMitigationHistoryPopups,
     createMitigationHistorySummary,
     createMitigationHistoryTable,

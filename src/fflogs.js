@@ -8,8 +8,8 @@ import {
 const REPORT_LIST_QUERY = `
   query WeeklyReports(
     $userId: Int!
-    $startTime: Float!
-    $endTime: Float!
+    $startTime: Float
+    $endTime: Float
     $limit: Int!
     $page: Int!
   ) {
@@ -63,6 +63,14 @@ const REPORT_FIGHTS_QUERY = `
           lastPhase
           lastPhaseIsIntermission
           friendlyPlayers
+        }
+        masterData {
+          actors {
+            id
+            name
+            type
+            subType
+          }
         }
       }
     }
@@ -137,6 +145,20 @@ export async function queryFflogs(query, variables = {}, { signal } = {}) {
     body: JSON.stringify({ query, variables }),
     signal,
   });
+
+  if (response.status === 429) {
+    const retryAfter = response.headers.get('retry-after')?.trim();
+    const now = Date.now();
+    if (retryAfter) {
+      const retryAt = /^\d+$/.test(retryAfter)
+        ? now + Number(retryAfter) * 1000
+        : Date.parse(retryAfter);
+      if (Number.isFinite(retryAt) && retryAt > now && retryAt <= 8.64e15) {
+        document.dispatchEvent(new CustomEvent('fflogs-rate-limit', { detail: retryAt }));
+      }
+    }
+    throw new Error('FFLogs rate limit reached.');
+  }
 
   if (!response.ok) {
     throw new Error(`FFLogs GraphQL endpoint returned ${response.status}.`);
@@ -237,6 +259,10 @@ export async function fetchFightEventDetails(
       eventEndTime = Math.max(...fightEndTimes.filter(Number.isFinite));
       if (!Number.isFinite(eventEndTime)) eventEndTime = null;
     }
+    const firstFightStart = Math.min(...(report.fights ?? []).map((fight) => Number(fight.startTime)));
+    const nextPage = page.events?.nextPageTimestamp;
+    const fraction = nextPage == null ? 1 : (Number(nextPage) - firstFightStart) / (eventEndTime - firstFightStart);
+    if (Number.isFinite(fraction)) options?.onEventProgress?.(Math.max(0, Math.min(1, fraction)));
     return page.events;
   });
 
@@ -275,9 +301,7 @@ function escapeFflogsFilterString(value) {
   return String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-export async function fetchWeeklyReports(userId, { cachedReports = [], ...options } = {}) {
-  const endTime = Date.now();
-  const startTime = endTime - (REPORT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+async function fetchAccountReportIndex(userId, { startTime, endTime } = {}, options) {
   const reports = [];
   let page = 1;
 
@@ -300,6 +324,47 @@ export async function fetchWeeklyReports(userId, { cachedReports = [], ...option
 
     page += 1;
   }
+  return reports.sort((first, second) => second.startTime - first.startTime);
+}
+
+export async function findLatestPlayerReport(userId, playerName, isDmuPull, recentReports, onProgress) {
+  const checkedCodes = new Set();
+  const normalizedName = playerName.toLowerCase();
+  async function findMatch(reports) {
+    const pending = reports.filter((report) => !checkedCodes.has(report.code));
+    let completed = 0;
+    onProgress?.({ completed, total: pending.length });
+    async function matchReport(report) {
+      if (report.fights && !report.fights.some(isDmuPull)) return null;
+      const details = userId === null || report.masterData ? report : await fetchReportByCode(report.code);
+      const actors = details?.masterData?.actors ?? details?.testActors ?? [];
+      const playerIds = new Set(actors
+        .filter((actor) => actor.type === 'Player' && actor.name?.toLowerCase() === normalizedName)
+        .map((actor) => Number(actor.id)));
+      return details?.fights?.some((fight) => isDmuPull(fight)
+        && fight.friendlyPlayers?.some((id) => playerIds.has(Number(id)))) ? details : null;
+    }
+    // Await each newest-first batch before considering older reports.
+    for (let index = 0; index < pending.length; index += 4) {
+      const matches = await Promise.all(pending.slice(index, index + 4).map(async (report) => {
+        const match = await matchReport(report);
+        checkedCodes.add(report.code);
+        completed += 1;
+        onProgress?.({ completed, total: pending.length });
+        return match;
+      }));
+      const newestMatch = matches.find(Boolean);
+      if (newestMatch) return newestMatch;
+    }
+    return null;
+  }
+  return findMatch([...recentReports].sort((a, b) => b.startTime - a.startTime));
+}
+
+export async function fetchWeeklyReports(userId, { cachedReports = [], ...options } = {}) {
+  const endTime = Date.now();
+  const startTime = endTime - (REPORT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const reports = await fetchAccountReportIndex(userId, { startTime, endTime }, options);
 
   // Report-list records do not contain fights. Reuse fight lists for unchanged reports,
   // and hydrate only new or updated reports with a small concurrency cap.

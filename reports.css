@@ -1,0 +1,374 @@
+/* Account panel, report list, pull badges, and responsive layout. */
+
+.account-panel {
+  align-content: start;
+  column-gap: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+
+.account-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.account-copy h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-panel button {
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.account-panel .eyebrow {
+  margin-bottom: 5px;
+}
+
+.auth-state,
+.status-line {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.auth-state {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+}
+
+.status-line {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.status-line.error {
+  color: #f08ca0;
+}
+
+.reports-header {
+  align-items: center;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.reports-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.test-data-button,
+.refresh-reports-button {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.76rem;
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.test-data-button:hover,
+.refresh-reports-button:hover {
+  background: rgba(96, 165, 250, 0.1);
+}
+
+.report-count {
+  background: rgba(96, 165, 250, 0.14);
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  border-radius: 999px;
+  color: var(--link);
+  flex: 0 0 auto;
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 5px 10px;
+}
+
+.reports-status {
+  color: var(--muted);
+  font-size: 0.84rem;
+  margin: 14px 0 0;
+}
+
+.reports-status.error {
+  color: #f08ca0;
+}
+
+.reports-list {
+  display: flex;
+  gap: 9px;
+  margin-top: 14px;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  padding-bottom: 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+
+.reports-list:empty {
+  margin-top: 0;
+}
+
+.report-card {
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  scroll-snap-align: start;
+  width: min-content;
+}
+
+.report-card:hover {
+  background: rgba(79, 143, 214, 0.1);
+  border-color: rgba(79, 143, 214, 0.7);
+}
+
+.report-card:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid rgba(79, 143, 214, 0.3);
+  outline-offset: 2px;
+}
+
+.report-identity {
+  display: grid;
+  gap: 3px;
+  min-width: max-content;
+  width: max-content;
+}
+
+.report-identity strong,
+.report-code {
+  white-space: nowrap;
+}
+
+.report-identity strong {
+  font-size: 0.88rem;
+}
+
+.report-code {
+  color: var(--link);
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.report-date {
+  align-self: start;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.report-pull-summary {
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.report-pull-summary span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.report-pull-summary strong {
+  font-weight: 800;
+}
+
+.report-metric {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.report-best-pull {
+  min-height: 22px;
+}
+
+.report-metric span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.report-metric strong {
+  font-size: 0.84rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.best-pull-badge {
+  align-items: center;
+  border-radius: 999px;
+  color: #fff;
+  display: inline-flex;
+  font-size: 0.76rem;
+  font-weight: 700;
+  gap: 5px;
+  justify-self: start;
+  line-height: 1;
+  padding: 3px 8px 3px 4px;
+}
+
+.best-pull-badge .best-pull-icon {
+  align-items: center;
+  background: #fff;
+  border-radius: 50%;
+  color: #000;
+  display: inline-flex;
+  font-size: 0.68rem;
+  height: 16px;
+  justify-content: center;
+  position: relative;
+  width: 16px;
+}
+
+.best-pull-badge .best-pull-text {
+  color: #fff;
+}
+
+.failure-icon::before,
+.failure-icon::after,
+.no-pull-icon::before {
+  background: currentColor;
+  border-radius: 999px;
+  content: "";
+  height: 1.5px;
+  left: 50%;
+  position: absolute;
+  top: 50%;
+  width: 8px;
+}
+
+.failure-icon::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.failure-icon::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.no-pull-icon::before {
+  transform: translate(-50%, -50%);
+}
+
+.clear-icon::before {
+  background: currentColor;
+  border-radius: 999px;
+  content: "";
+  height: 1.5px;
+  left: 3.5px;
+  position: absolute;
+  top: 7.5px;
+  transform: translate(5%, 10%) rotate(50deg);
+  transform-origin: left center;
+  width: 5px;
+}
+
+.clear-icon::after {
+  background: currentColor;
+  border-radius: 999px;
+  content: "";
+  height: 1.5px;
+  left: 6.8px;
+  position: absolute;
+  top: 11px;
+  transform: translate(5%, 10%) rotate(-60deg);
+  transform-origin: left center;
+  width: 8px;
+}
+
+.phase-1 {
+  background: var(--accent);
+}
+
+.phase-2 {
+  background: #9f5b13;
+}
+
+.phase-3 {
+  background: #7f3f98;
+}
+
+.phase-4 {
+  background: #345f9f;
+}
+
+.phase-5 {
+  background: #9a3455;
+}
+
+.phase-6 {
+  background: #5d6b1f;
+}
+
+.phase-intermission {
+  background: #5b6575;
+}
+
+.phase-clear {
+  background: #246a3b;
+}
+
+.phase-unknown {
+  background: #6f6a60;
+}
+
+@media (max-width: 440px) {
+  .app-shell {
+    padding: 18px;
+  }
+
+  .report-search-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .detailed-report-summary,
+  .detailed-fight-top {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .detailed-report-actions,
+  .detailed-fight-links {
+    justify-content: flex-start;
+  }
+
+}
+
+@media (max-width: 300px) {
+  .detailed-report-pull-summary {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .account-panel {
+    align-items: stretch;
+    grid-template-columns: 1fr;
+  }
+
+  .account-panel button {
+    width: 100%;
+  }
+
+}

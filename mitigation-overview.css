@@ -1,0 +1,85 @@
+/* Report-wide mitigation overview cards. */
+
+.mitigation-overview-tabs {
+  margin: 0 0 6px;
+}
+
+.mitigation-overview-filter-notice {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  margin: 0 0 10px;
+}
+
+.mitigation-overview-strip {
+  align-items: flex-start;
+  display: flex;
+  gap: 0;
+  overflow-x: auto;
+  padding-bottom: 10px;
+}
+
+.mitigation-overview-card {
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  flex: 0 0 370px;
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.mitigation-overview-card-header {
+  border-bottom: 1px solid var(--line);
+  margin: 0 -10px 7px;
+  padding: 2px 17px 9px;
+}
+
+.mitigation-overview-card-header h4 {
+  align-items: center;
+  display: flex;
+  font-size: 0.86rem;
+  gap: 6px;
+  margin: 0 0 4px;
+}
+
+.mitigation-overview-card-header > span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.mitigation-overview-card .mitigation-history-summary {
+  padding-left: 7px;
+  padding-right: 7px;
+}
+
+.mitigation-overview-card .mitigation-history-summary-totals strong {
+  font-size: 0.66rem;
+}
+
+.mitigation-overview-card .mitigation-history-summary-totals .mitigation-history-missed-total {
+  font-size: 0.62rem;
+}
+
+.mitigation-overview-card .mitigation-history-table th {
+  font-size: 0.58rem;
+}
+
+.mitigation-overview-card .mitigation-history-table td {
+  font-size: 0.7rem;
+  padding-bottom: 4px;
+  padding-top: 4px;
+}
+
+.mitigation-overview-card .mitigation-history-player {
+  font-size: 0.64rem;
+  line-height: 1.1;
+  max-width: 92px;
+  overflow-wrap: anywhere;
+}
+
+.mitigation-overview-card .best-pull-badge {
+  font-size: 0.64rem;
+  padding: 3px 6px;
+}

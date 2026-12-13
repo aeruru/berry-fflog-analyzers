@@ -28,7 +28,15 @@ export function createMitigationTracker(dependencies) {
     const panel = document.createElement('div');
     panel.className = 'fight-mitigation-panel';
     if (!state || state.status === 'loading') {
-      panel.textContent = 'Loading mitigation events...';
+      const status = document.createElement('div');
+      status.setAttribute('role', 'status');
+      status.textContent = state?.stage ?? 'Loading mitigation events…';
+      const progress = document.createElement('progress');
+      progress.className = 'report-load-progress';
+      progress.setAttribute('aria-label', 'Loading mitigation events');
+      progress.max = 100;
+      progress.value = state?.progress ?? 0;
+      panel.append(status, progress);
       return panel;
     }
     if (state.status === 'error') {

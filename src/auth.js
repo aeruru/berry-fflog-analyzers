@@ -15,11 +15,13 @@ export async function startFflogsLogin() {
   const codeChallenge = await createCodeChallenge(codeVerifier);
   const state = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
   const redirectUri = getRedirectUri();
+  const currentQuery = new URLSearchParams(window.location.search);
 
   sessionStorage.setItem(FFLOGS_PKCE_STORAGE_KEY, JSON.stringify({
     codeVerifier,
     redirectUri,
     state,
+    reportLookupQuery: currentQuery.has('findlastreportwithplayer') ? currentQuery.toString() : '',
   }));
 
   const parameters = new URLSearchParams({
@@ -81,7 +83,7 @@ export async function completeFflogsLogin() {
     return storedToken;
   } finally {
     sessionStorage.removeItem(FFLOGS_PKCE_STORAGE_KEY);
-    cleanCallbackUrl();
+    cleanCallbackUrl(pendingLogin.reportLookupQuery);
   }
 }
 
@@ -91,7 +93,9 @@ export function getFflogsAccessToken() {
   const token = readStoredToken();
 
   if (!token?.access_token || Date.now() >= token.expires_at - TOKEN_EXPIRY_BUFFER_MS) {
-    clearFflogsSession();
+    // Startup can check the token before completing the OAuth callback.
+    // The pending PKCE login belongs to that callback.
+    localStorage.removeItem(FFLOGS_TOKEN_STORAGE_KEY);
     return null;
   }
 
@@ -127,8 +131,9 @@ function getRedirectUri() {
   return `${window.location.origin}${window.location.pathname}`;
 }
 
-function cleanCallbackUrl() {
-  window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+function cleanCallbackUrl(reportLookupQuery = '') {
+  const query = reportLookupQuery ? `?${reportLookupQuery}` : '';
+  window.history.replaceState({}, document.title, window.location.pathname + query + window.location.hash);
 }
 
 async function createCodeChallenge(codeVerifier) {

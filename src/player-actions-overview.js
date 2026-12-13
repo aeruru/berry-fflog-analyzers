@@ -1,4 +1,14 @@
+import {
+  ANALYZER_IDS,
+  fadeReloadPreview,
+  normalizeAnalyzer,
+  playerActionsPreviewKey,
+  saveAnalyzerPreview,
+} from './analyzer-reload-preview.js';
+import { showLbGaugeView } from './lb-gauge-view.js';
+
 const PLAYER_ACTION_PIXELS_PER_SECOND = 50;
+const SHOW_GCD_DOWNTIME_KEY = 'berry-player-actions-show-gcd-downtime';
 const PLAYER_ACTION_BASE_GCD_MS = 2_500;
 const PLAYER_ACTION_LOG_BATCH_MS = 45;
 const PLAYER_ACTION_CAST_ANIMATION_LOCK_MS = 100;
@@ -39,6 +49,35 @@ const PLAYER_ACTION_DOT_STATUS_FAMILIES_BY_JOB = new Map([
   ]],
   ['BLM', [['thunder', 'thunder iii', 'high thunder']]],
 ]);
+// Nominal durations in seconds for the main effect, before early consumption.
+const MITIGATION_EFFECT_SECONDS = new Map(Object.entries({
+  Addle: 15,
+  Asylum: 24,
+  'Dark Missionary': 15,
+  'Deployment Tactics': 0,
+  Dia: 30,
+  'Divine Caress': 30,
+  'Divine Veil': 30,
+  Expedient: 20,
+  Feint: 15,
+  'Fey Illumination': 20,
+  'Heart of Light': 15,
+  Holos: 30,
+  Kerachole: 15,
+  'Liturgy of the Bell': 20,
+  Panhaima: 15,
+  Philosophia: 20,
+  'Plenary Indulgence': 10,
+  Reprisal: 15,
+  'Sacred Soil': 15,
+  'Shake It Off': 30,
+  'Shield Samba': 15,
+  'Summon Seraph': 22,
+  Tactician: 15,
+  Temperance: 20,
+  Troubadour: 15,
+}));
+
 const WHM_AFFLATUS_ACTIONS = new Map([
   ['afflatus solace', 'Solace'],
   ['afflatus rapture', 'Rapture'],
@@ -47,7 +86,7 @@ const WHM_AFFLATUS_ACTIONS = new Map([
 const LJ1_RAPTURE_START_MS = 50_000;
 const LJ1_RAPTURE_END_MS = 75_000;
 const LJ1_RAPTURE_REFERENCE_MS = 70_000;
-const LJ1_RAPTURE_PLENARY_DURATION_MS = 10_000;
+const LJ1_RAPTURE_PLENARY_DURATION_MS = 10_800;
 const LJ1_RAPTURE_HEALS = new Set(['afflatus rapture', 'medica', 'medica iii']);
 const PLAYER_ACTION_EXPLICIT_GCDS = new Set([
   'eukrasia',
@@ -91,6 +130,8 @@ const reportSpecialHardcodedViewStates = new Map();
 const reportSharedTimelineViewStates = new Map();
 
 export function createPlayerActionsOverview({
+  getLinkedPlayerActionsFilters,
+  getUsingTestData,
   attachFightEventStatusTooltip,
   createBestPullBadge,
   createFightEventStatusFallback,
@@ -108,6 +149,8 @@ export function createPlayerActionsOverview({
   getMitigationJobs,
   isUnknownFflogsStatus,
   mapPartyMembersToPlanSlots,
+  createMitigationHistoryCard,
+  evaluatePartySlotMitigations,
   MITIGATION_GRACE_SECONDS,
   mitigationCastDistance,
   PARTY_SLOT_ORDER,
@@ -160,7 +203,12 @@ export function createPlayerActionsOverview({
     const loading = document.createElement('p');
     loading.className = 'mitigation-overview-status';
     loading.textContent = `Loading player actions for ${phaseFilterLabel.toLowerCase()}…`;
-    content.append(loading);
+    const progress = document.createElement('progress');
+    progress.className = 'report-load-progress';
+    progress.setAttribute('aria-label', 'Loading pull actions');
+    content.append(loading, progress);
+    const reloadPreview = host?.querySelector(':scope > .lj1-reload-preview');
+    if (reloadPreview) content.append(reloadPreview);
     dialog.append(header, content);
     if (isEmbedded) {
       host.replaceChildren(dialog);
@@ -195,13 +243,16 @@ export function createPlayerActionsOverview({
       }))].sort((first, second) => first.localeCompare(second));
       const abilityCatalog = createLoadedPlayerActionAbilityCatalog(fights, report);
       if (playerNames.length === 0) {
+        progress.hidden = true;
+        reloadPreview?.remove();
         loading.textContent = `No player action data is available for ${phaseFilterLabel.toLowerCase()}.`;
         return;
       }
   
       const controls = document.createElement('form');
       controls.className = 'player-actions-controls';
-      const savedView = reportPlayerActionViewStates.get(report.code);
+      const savedView = reportPlayerActionViewStates.get(report.code) ?? reloadPreview?.analyzerSettings;
+      const linkedFilters = getLinkedPlayerActionsFilters(report.code);
       const sharedView = reportSharedTimelineViewStates.get(report.code) ?? {};
       const playerLabel = createPlayerActionsControlLabel('Player');
       const playerSelect = document.createElement('select');
@@ -247,7 +298,9 @@ export function createPlayerActionsOverview({
         new Option('Pull order', 'order'),
         new Option('Pull length', 'length'),
       );
-      sortSelect.value = ['order', 'length'].includes(savedView?.sort)
+      sortSelect.value = !savedView && linkedFilters.sortPullsByPullOrder !== undefined
+        ? linkedFilters.sortPullsByPullOrder ? 'order' : 'length'
+        : ['order', 'length'].includes(savedView?.sort)
         ? savedView.sort
         : savedView?.showToEnd === true ? 'length' : 'order';
       sortLabel.append(sortSelect);
@@ -255,7 +308,12 @@ export function createPlayerActionsOverview({
       showGcdDowntimeLabel.className = 'player-actions-show-to-end';
       const showGcdDowntimeCheckbox = document.createElement('input');
       showGcdDowntimeCheckbox.type = 'checkbox';
-      showGcdDowntimeCheckbox.checked = savedView?.showGcdDowntime === true;
+      showGcdDowntimeCheckbox.checked = true;
+      try {
+        showGcdDowntimeCheckbox.checked = localStorage.getItem(SHOW_GCD_DOWNTIME_KEY) !== 'false';
+      } catch {
+        // Keep the default if storage is unavailable.
+      }
       showGcdDowntimeCheckbox.setAttribute('aria-label', 'Show GCD downtime');
       showGcdDowntimeLabel.append(showGcdDowntimeCheckbox, 'Show GCD downtime');
       const zoomLabel = createPlayerActionsControlLabel('Zoom');
@@ -308,15 +366,16 @@ export function createPlayerActionsOverview({
       const durationFilterOutput = document.createElement('output');
       durationFilterControl.append(durationFilterInput, durationFilterOutput);
       durationFilter.append(durationFilterText, durationFilterControl);
-      const selectedAbilityIds = new Set((savedView?.selectedAbilityIds ?? [])
+      const selectedAbilityIds = new Set((savedView?.selectedAbilityIds
+        ?? linkedFilters.highlightedAbilities?.split(',') ?? [])
         .map(Number)
-        .filter((abilityId) => abilityCatalog.some((ability) => ability.id === abilityId)));
+        .filter((abilityId) => Number.isSafeInteger(abilityId) && abilityId > 0));
       const abilityFilterState = {
-        hideUnhighlighted: savedView?.hideUnhighlighted === true,
+        hideUnhighlighted: savedView?.hideUnhighlighted ?? linkedFilters.hideUnhighlightedActions ?? false,
       };
       let detailsReady = false;
       let detailsError = null;
-      const abilityFilter = createPlayerActionsAbilityFilter({
+      const { section: abilityFilter, renderSelected } = createPlayerActionsAbilityFilter({
         abilityCatalog,
         selectedAbilityIds,
         filterState: abilityFilterState,
@@ -326,12 +385,19 @@ export function createPlayerActionsOverview({
         },
       });
       const saveView = () => {
+        if (reloadPreview?.isConnected && (
+          playerSelect.value !== savedView?.player
+          || startInput.value.trim() !== savedView?.start
+          || phaseAnchorSelect.value !== savedView?.phaseAnchor
+          || sortSelect.value !== savedView?.sort
+          || abilityFilterState.hideUnhighlighted !== savedView?.hideUnhighlighted
+          || [...selectedAbilityIds].join(',') !== savedView?.selectedAbilityIds?.join(',')
+        )) reloadPreview.remove();
         reportPlayerActionViewStates.set(report.code, {
           player: playerSelect.value,
           phaseAnchor: phaseAnchorSelect.value,
           start: startInput.value,
           sort: sortSelect.value,
-          showGcdDowntime: showGcdDowntimeCheckbox.checked,
           zoom: Number(zoomInput.value),
           minimumDurationMs,
           selectedAbilityIds: [...selectedAbilityIds],
@@ -345,9 +411,14 @@ export function createPlayerActionsOverview({
           player: playerSelect.value || null,
           start: startInput.value.trim() || null,
           phaseAnchor: phaseAnchorSelect.value || null,
+          sortPullsByPullOrder: sortSelect.value === 'order',
+          highlightedAbilities: [...selectedAbilityIds].join(','),
+          hideUnhighlightedActions: abilityFilterState.hideUnhighlighted,
         });
       };
+      let previewSaveTimer;
       const render = ({ showErrors = true } = {}) => {
+        clearTimeout(previewSaveTimer);
         const startMs = parseFightTimeInput(startInput.value);
         const maximumAnchoredDurationMs = getMaximumAnchoredDuration();
         const pixelsPerSecond = Number(zoomInput.value);
@@ -358,6 +429,7 @@ export function createPlayerActionsOverview({
         durationFilterOutput.textContent = formatFightDuration(minimumDurationMs);
         startRange.max = String(maximumAnchoredDurationMs);
         if (!detailsReady) {
+          if (detailsError) reloadPreview?.remove();
           status.className = `player-actions-status${detailsError ? ' error' : ''}`;
           status.textContent = detailsError
             ? `Could not load player actions: ${detailsError.message}`
@@ -369,6 +441,7 @@ export function createPlayerActionsOverview({
           || !Number.isFinite(startMs)
           || startMs < 0
           || startMs >= maximumAnchoredDurationMs) {
+          reloadPreview?.remove();
           status.className = `player-actions-status${showErrors ? ' error' : ''}`;
           status.textContent = showErrors
             ? `Choose a player and enter a start before ${formatFightDuration(maximumAnchoredDurationMs)}.`
@@ -456,6 +529,20 @@ export function createPlayerActionsOverview({
           );
           rows.style.setProperty('--player-actions-identity-width', `${Math.ceil(identityWidth)}px`);
         });
+        fadeReloadPreview(reloadPreview);
+        const player = playerSelect.value;
+        const key = playerActionsPreviewKey(startInput.value, phaseAnchorSelect.value, {
+          sortPullsByPullOrder: sortSelect.value === 'order',
+          highlightedAbilities: [...selectedAbilityIds].join(','),
+          hideUnhighlightedActions: abilityFilterState.hideUnhighlighted,
+        });
+        if (phaseFilter === 'all') {
+          previewSaveTimer = setTimeout(() => {
+            if (!rows.isConnected) return;
+            saveAnalyzerPreview(report, player, key, getUsingTestData(), rows,
+              reportPlayerActionViewStates.get(report.code));
+          }, 250);
+        }
       };
       controls.addEventListener('submit', (event) => {
         event.preventDefault();
@@ -471,7 +558,11 @@ export function createPlayerActionsOverview({
         render({ showErrors: false });
       });
       showGcdDowntimeCheckbox.addEventListener('change', () => {
-        saveView();
+        try {
+          localStorage.setItem(SHOW_GCD_DOWNTIME_KEY, String(showGcdDowntimeCheckbox.checked));
+        } catch {
+          // The checkbox still works for this open view.
+        }
         render({ showErrors: false });
       });
       zoomInput.addEventListener('input', () => {
@@ -502,25 +593,46 @@ export function createPlayerActionsOverview({
           saveView();
         });
       }
-      updateWithSmoothHeight(content, () => {
-        content.replaceChildren(controls, status, rows, abilityFilter);
-      });
+      if (reloadPreview) {
+        const layer = document.createElement('div');
+        layer.className = 'report-reload-preview-layer';
+        layer.append(rows, reloadPreview);
+        content.replaceChildren(controls, status, progress, layer, abilityFilter);
+      } else {
+        updateWithSmoothHeight(content, () => content.replaceChildren(controls, status, progress, rows, abilityFilter));
+      }
       saveView();
       render({ showErrors: false });
       void (async () => {
         try {
-          await ensureReportFightDetails(report, fights, { playerActionsOnly: true });
+          await ensureReportFightDetails(report, fights, {
+            playerActionsOnly: true,
+            onProgress: ({ completed, total, stage }) => {
+              if (!dialog.isConnected) return;
+              progress.max = Math.max(1, total);
+              progress.value = completed;
+              status.textContent = total ? `${stage} (${completed}/${total} pulls)` : stage;
+            },
+          });
+          progress.removeAttribute('value');
+          status.textContent = 'Loading action metadata…';
           await loadPlayerActionCategories(fights.flatMap((fight) =>
             getFightDetails().get(`${report.code}:${fight.id}`)?.actionCasts ?? []));
           const loadedCatalog = createLoadedPlayerActionAbilityCatalog(fights, report);
           abilityCatalog.splice(0, abilityCatalog.length, ...loadedCatalog);
+          renderSelected();
           detailsReady = true;
         } catch (error) {
           detailsError = error;
         }
-        if (dialog.isConnected) render({ showErrors: false });
+        if (dialog.isConnected) {
+          progress.hidden = true;
+          render({ showErrors: false });
+        }
       })();
     } catch (error) {
+      progress.hidden = true;
+      reloadPreview?.remove();
       loading.textContent = `Could not load player actions: ${error.message}`;
     }
   }
@@ -535,7 +647,7 @@ export function createPlayerActionsOverview({
     }
   }
 
-  async function showSpecialHardcodedViews(report, button, host = null) {
+  async function showSpecialHardcodedViews(report, button, host = null, transfer = null) {
     const isEmbedded = Boolean(host);
     const fights = (report.fights ?? [])
       .filter((fight) => Number(fight.encounterID) === DMU_ENCOUNTER_ID)
@@ -548,7 +660,7 @@ export function createPlayerActionsOverview({
     header.className = 'mitigation-overview-header';
     const heading = document.createElement('h3');
     heading.id = 'special-views-title';
-    heading.textContent = 'Special hardcoded views';
+    heading.textContent = 'Analyzers';
     header.append(heading);
     if (!isEmbedded) {
       const closeButton = document.createElement('button');
@@ -565,6 +677,13 @@ export function createPlayerActionsOverview({
     loading.className = 'mitigation-overview-status';
     loading.textContent = 'Loading fight details…';
     content.append(loading);
+    const linkedAnalyzer = normalizeAnalyzer(getLinkedHardcodedView?.(report.code));
+    const linkedPlayerName = getLinkedPlayer?.(report.code, 'special-views');
+    const testData = getUsingTestData();
+    const reloadPreview = linkedAnalyzer
+      ? host?.querySelector(':scope > .lj1-reload-preview')
+      : null;
+    if (reloadPreview) content.append(reloadPreview);
     dialog.append(header, content);
     if (isEmbedded) {
       host.replaceChildren(dialog);
@@ -588,24 +707,45 @@ export function createPlayerActionsOverview({
       const hasPartyData = () => fights.some((fight) => (
         getFightDetails().get(`${report.code}:${fight.id}`)?.partyMembers?.length > 0
       ));
-      if (!hasPartyData() && fights.length > 0) {
+      const linkedActor = report.masterData?.actors?.find((actor) => (
+        actor.type === 'Player' && actor.name === linkedPlayerName
+      ));
+      const linkedPlayerFight = linkedActor && fights.findLast((fight) => (
+        fight.friendlyPlayers?.some((id) => Number(id) === Number(linkedActor.id))
+      ));
+      if (linkedPlayerFight) {
+        await ensureReportFightDetails(report, [linkedPlayerFight], { playerActionsOnly: true });
+      } else if (!hasPartyData() && fights.length > 0) {
         await ensureReportFightDetails(report, [fights.at(-1)], { playerActionsOnly: true });
       }
       const playersByName = new Map();
-      for (const fight of fights) {
-        const state = getFightDetails().get(`${report.code}:${fight.id}`);
-        for (const member of state?.partyMembers ?? []) {
-          if (member.role && !playersByName.has(member.name)) playersByName.set(member.name, member);
+      const collectPlayers = () => {
+        for (const fight of fights) {
+          const state = getFightDetails().get(`${report.code}:${fight.id}`);
+          for (const member of state?.partyMembers ?? []) {
+            if (member.role && !playersByName.has(member.name)) playersByName.set(member.name, member);
+          }
+        }
+      };
+      collectPlayers();
+      const findTransferredPlayer = () => [...playersByName.keys()].find((name) => (
+        name.toLowerCase() === String(transfer?.player ?? '').toLowerCase()
+      ));
+      if (transfer?.player && !findTransferredPlayer()) {
+        const remaining = fights.filter((fight) => (
+          !getFightDetails().get(`${report.code}:${fight.id}`)?.partyMembers?.length
+        ));
+        if (remaining.length) {
+          await ensureReportFightDetails(report, remaining, { playerActionsOnly: true });
+          collectPlayers();
         }
       }
+      if (!dialog.isConnected) return;
       const playerNames = [...playersByName.keys()]
         .sort((first, second) => first.localeCompare(second));
-      if (playerNames.length === 0) {
-        loading.textContent = 'No player action data is available for this report.';
-        return;
-      }
 
-      const savedView = reportSpecialHardcodedViewStates.get(report.code) ?? {};
+      const savedView = reportSpecialHardcodedViewStates.get(report.code)
+        ?? reloadPreview?.analyzerSettings ?? {};
       const sharedView = reportSharedTimelineViewStates.get(report.code) ?? {};
       const controls = document.createElement('div');
       controls.className = 'special-views-controls';
@@ -615,45 +755,24 @@ export function createPlayerActionsOverview({
       playerSelect.append(new Option('Choose player…', ''));
       for (const playerName of playerNames) playerSelect.append(new Option(playerName, playerName));
       const linkedPlayer = getLinkedPlayer?.(report.code, 'special-views');
-      const preferredPlayer = sharedView.player || linkedPlayer || savedView.player;
+      const preferredPlayer = transfer
+        ? findTransferredPlayer() ?? playerNames.find((name) => transfer.job && playersByName.get(name).job === transfer.job)
+        : sharedView.player || linkedPlayer || savedView.player;
       playerSelect.value = playerNames.find((name) => (
         name.toLowerCase() === String(preferredPlayer).toLowerCase()
       )) ?? '';
       playerLabel.append(playerSelect);
-      const viewLabel = createPlayerActionsControlLabel('Job-tailored view');
+      const viewLabel = createPlayerActionsControlLabel('Analyzer');
       const viewSelect = document.createElement('select');
       viewSelect.setAttribute('aria-label', 'Job-tailored special view');
-      const supportedViews = new Set([
-        'gcd-uptime-by-phase',
-        'dot-uptime-by-phase',
-        'dot-boss-timeline',
-        'death-raise-tracker',
-        'lucid-dreaming-timeline',
-        'afflatus-timeline',
-        'forsaken-lilies',
-        'lj1-rapture',
-        'mitigation-timeline',
-      ]);
-      const hardcodedViewAliases = new Map([
-        ['gcd uptime in each phase', 'gcd-uptime-by-phase'],
-        ['death → raise tracker', 'death-raise-tracker'],
-        ['death -> raise tracker', 'death-raise-tracker'],
-        ['dot uptime in each phase', 'dot-uptime-by-phase'],
-        ['dot timeline by boss', 'dot-boss-timeline'],
-        ['lucid dreaming timeline', 'lucid-dreaming-timeline'],
-        ['afflatus tracker', 'afflatus-timeline'],
-        ['forsaken lilies', 'forsaken-lilies'],
-        ['lj1 rapture', 'lj1-rapture'],
-        ['🏭 mitigation timeline', 'mitigation-timeline'],
-        ['mitigation timeline', 'mitigation-timeline'],
-      ]);
-      for (const view of supportedViews) hardcodedViewAliases.set(view, view);
-      const linkedHardcodedView = hardcodedViewAliases.get(
-        String(getLinkedHardcodedView?.(report.code) ?? '').trim().toLowerCase(),
-      ) ?? '';
       const populateSpecialViews = (preferredView = '') => {
         const job = playersByName.get(playerSelect.value)?.job;
         viewSelect.replaceChildren(new Option('Choose view…', ''));
+        viewSelect.append(new Option('LB Gauge', 'lb-gauge'));
+        if (!playerSelect.value) {
+          viewSelect.value = preferredView === 'lb-gauge' ? preferredView : '';
+          return;
+        }
         viewSelect.append(new Option('GCD uptime in each phase', 'gcd-uptime-by-phase'));
         viewSelect.append(new Option('Death → raise tracker', 'death-raise-tracker'));
         if (PLAYER_ACTION_DOT_STATUS_FAMILIES_BY_JOB.has(job)) {
@@ -667,17 +786,22 @@ export function createPlayerActionsOverview({
           viewSelect.append(new Option('Afflatus tracker', 'afflatus-timeline'));
           viewSelect.append(new Option('Forsaken lilies', 'forsaken-lilies'));
           viewSelect.append(new Option('LJ1 Rapture', 'lj1-rapture'));
+          viewSelect.append(new Option('VW Caress', 'vw-caress'));
+          viewSelect.append(new Option('GI3 Raptures and Medica 3s', 'gi3-raptures-and-medica-3s'));
+          viewSelect.append(new Option('Forsaken Asylum', 'forsaken-asylum'));
+          viewSelect.append(new Option('things Cody Berry is working on', 'cody-berry-practice'));
         }
         if (getDancingMadMitigations().some((mitigation) => getMitigationJobs(mitigation).includes(job))) {
           viewSelect.append(new Option('Mitigation timeline', 'mitigation-timeline'));
         }
-        viewSelect.disabled = !playerSelect.value;
         viewSelect.value = [...viewSelect.options].some((option) => option.value === preferredView)
           ? preferredView
           : '';
       };
-      populateSpecialViews(playerSelect.value
-        ? supportedViews.has(savedView.view) ? savedView.view : linkedHardcodedView
+      populateSpecialViews(transfer
+        ? (playerSelect.value || (!transfer.player && transfer.view === 'lb-gauge') ? transfer.view : '')
+        : playerSelect.value || linkedAnalyzer === 'lb-gauge' || savedView.view === 'lb-gauge'
+        ? ANALYZER_IDS.has(savedView.view) ? savedView.view : linkedAnalyzer
         : '');
       viewLabel.append(viewSelect);
       const mitigationAssignmentLabel = createPlayerActionsControlLabel('Tank assignment');
@@ -718,12 +842,22 @@ export function createPlayerActionsOverview({
         const assignedSlots = isTank
           ? new Set(mitigationAssignmentSelect.value ? [mitigationAssignmentSelect.value] : [])
           : getPlayerPlanSlots(playerSelect.value);
+        const observedAbilityIds = new Set();
+        if (!isTank || mitigationAssignmentSelect.value) {
+          for (const fight of fights) {
+            const state = getFightDetails().get(`${report.code}:${fight.id}`);
+            for (const cast of state?.mitigationCasts ?? []) {
+              if (cast.source === playerSelect.value) observedAbilityIds.add(Number(cast.abilityId));
+            }
+          }
+        }
         const choices = [];
         const seen = new Set();
         for (const mitigation of getDancingMadMitigations()) {
-          if (!assignedSlots.has(mitigation.assignedTo)
-            || !getMitigationJobs(mitigation).includes(player?.job)
-            || seen.has(mitigation.ability)) continue;
+          const isAssigned = assignedSlots.has(mitigation.assignedTo)
+            && getMitigationJobs(mitigation).includes(player?.job);
+          const wasCast = observedAbilityIds.has(Number(mitigation.abilityId));
+          if ((!isAssigned && !wasCast) || seen.has(mitigation.ability)) continue;
           seen.add(mitigation.ability);
           choices.push({ value: mitigation.ability, label: mitigation.nickname || mitigation.ability });
         }
@@ -875,6 +1009,7 @@ export function createPlayerActionsOverview({
       const saveView = () => {
         reportSpecialHardcodedViewStates.set(report.code, {
           player: playerSelect.value,
+          job: playersByName.get(playerSelect.value)?.job,
           view: viewSelect.value,
           timelinePhaseAnchor: phaseAnchorSelect.value,
           timelineZoom: Number(zoomInput.value),
@@ -890,12 +1025,13 @@ export function createPlayerActionsOverview({
         });
         updateNavigationQuery({
           player: playerSelect.value || null,
-          hardcodedView: playerSelect.value && viewSelect.value
+          hardcodedView: viewSelect.value && (playerSelect.value || viewSelect.value === 'lb-gauge')
             ? viewSelect.options[viewSelect.selectedIndex].text
             : null,
         });
       };
       let renderVersion = 0;
+      let mitigationRosterReady = false;
       const render = async () => {
         const version = ++renderVersion;
         const isLucidView = viewSelect.value === 'lucid-dreaming-timeline';
@@ -904,6 +1040,10 @@ export function createPlayerActionsOverview({
         const isDeathView = viewSelect.value === 'death-raise-tracker';
         const isDotTimelineView = viewSelect.value === 'dot-boss-timeline';
         const isLj1RaptureView = viewSelect.value === 'lj1-rapture';
+        const isVwCaressView = viewSelect.value === 'vw-caress';
+        const isForsakenAsylumView = viewSelect.value === 'forsaken-asylum';
+        const isCodyPracticeView = viewSelect.value === 'cody-berry-practice';
+        const isGi3View = viewSelect.value === 'gi3-raptures-and-medica-3s';
         const isMitigationTimelineView = viewSelect.value === 'mitigation-timeline';
         const isTimelineView = isLucidView || isAfflatusView || isMitigationTimelineView;
         const isTank = PLAYER_ACTION_TANK_JOBS.has(playersByName.get(playerSelect.value)?.job);
@@ -913,7 +1053,33 @@ export function createPlayerActionsOverview({
         afflatusDisplayLabel.hidden = !isAfflatusView;
         mitigationAssignmentLabel.hidden = !(isMitigationTimelineView && isTank);
         mitigationAbilityLabel.hidden = !isMitigationTimelineView;
-        results.replaceChildren();
+        if (viewSelect.value !== linkedAnalyzer
+          || (linkedAnalyzer !== 'lb-gauge'
+            && playerSelect.value.toLowerCase() !== linkedPlayerName?.toLowerCase())) reloadPreview?.remove();
+        if (reloadPreview?.parentNode !== results) results.replaceChildren();
+        if (viewSelect.value === 'lb-gauge') {
+          hideLoadingProgress();
+          status.textContent = '';
+          const gaugeHost = document.createElement('div');
+          gaugeHost.hidden = reloadPreview?.parentNode === results;
+          results.append(gaugeHost);
+          await showLbGaugeView(report, fights, gaugeHost, testData, {
+            createTimeControl: createPlayerActionsTimeControl,
+            appendMechanicTicks(track, fight, durationMs) {
+              const state = getFightDetails().get(`${report.code}:${fight.id}`);
+              appendSpecialTimelineMechanicTicks(track, fight, state, durationMs);
+            },
+          });
+          if (version !== renderVersion || !gaugeHost.isConnected) return;
+          reloadPreview?.remove();
+          gaugeHost.hidden = false;
+          const gauge = gaugeHost.querySelector('.lb-gauge-panel');
+          if (gauge?.querySelector('.lb-gauge-graph')) {
+            saveAnalyzerPreview(report, '', 'lb-gauge', testData, gauge,
+              reportSpecialHardcodedViewStates.get(report.code));
+          }
+          return;
+        }
         if (!playerSelect.value) {
           hideLoadingProgress();
           status.textContent = 'Choose a player to see their job-tailored views.';
@@ -927,13 +1093,39 @@ export function createPlayerActionsOverview({
         }
         const selectedPlayer = playerSelect.value;
         if (isMitigationTimelineView && isTank && !mitigationAssignmentSelect.value) {
+          reloadPreview?.remove();
           hideLoadingProgress();
           status.textContent = `Choose whether ${selectedPlayer} is MT or OT.`;
           return;
         }
+        if (isMitigationTimelineView && !mitigationRosterReady) {
+          status.textContent = `Finding ${selectedPlayer}'s mitigation assignments…`;
+          updateLoadingProgress(2, 'Preparing fight details…');
+          const preferredAbility = mitigationAbilitySelect.value
+            || (savedView.player === selectedPlayer ? savedView.mitigationAbility : '');
+          try {
+            await loadAllDetails(true, ({ completed, total, stage }) => {
+              if (version !== renderVersion || !dialog.isConnected) return;
+              updateLoadingProgress(total ? (completed / total) * 100 : 100,
+                total ? `${stage} (${completed}/${total})` : stage);
+            });
+            if (version !== renderVersion || !dialog.isConnected) return;
+            mitigationRosterReady = true;
+            populateMitigationAbilities(mitigationAbilitySelect.value || preferredAbility);
+          } catch (error) {
+            if (version !== renderVersion || !dialog.isConnected) return;
+            reloadPreview?.remove();
+            hideLoadingProgress();
+            status.textContent = `Could not load mitigation assignments: ${error.message}`;
+            return;
+          }
+        }
         if (isMitigationTimelineView && !mitigationAbilitySelect.value) {
+          reloadPreview?.remove();
           hideLoadingProgress();
-          status.textContent = `Choose one of ${selectedPlayer}'s mitigations.`;
+          status.textContent = mitigationAbilitySelect.disabled
+            ? `No tracked mitigation casts or planned windows were found for ${selectedPlayer}.`
+            : `Choose one of ${selectedPlayer}'s mitigations.`;
           return;
         }
         const metric = viewSelect.value === 'dot-uptime-by-phase' ? 'dot' : 'gcd';
@@ -950,13 +1142,21 @@ export function createPlayerActionsOverview({
                 : 'Lucid Dreaming'} timeline…`
           : isDeathView
             ? `Loading ${selectedPlayer}'s raised deaths…`
+          : isGi3View
+            ? `Loading ${selectedPlayer}'s GI3 actions…`
+          : isCodyPracticeView
+            ? `Loading ${selectedPlayer}'s practice views…`
+          : isForsakenAsylumView
+            ? `Loading ${selectedPlayer}'s Forsaken Asylums…`
+          : isVwCaressView
+            ? `Loading ${selectedPlayer}'s VW Caress timeline…`
           : isLj1RaptureView
             ? `Loading ${selectedPlayer}'s LJ1 Rapture timeline…`
           : `Loading ${selectedPlayer}'s ${metricLabel} uptime by phase…`;
         updateLoadingProgress(2, 'Preparing view…');
         await new Promise((resolve) => requestAnimationFrame(() => resolve()));
         try {
-          await loadAllDetails(isMitigationTimelineView, (progress) => {
+          await loadAllDetails(isMitigationTimelineView || isForsakenAsylumView || isCodyPracticeView, (progress) => {
             if (version !== renderVersion) return;
             if (progress.phase === 'actions') {
               updateLoadingProgress(progress.completed ? 88 : 78, progress.stage);
@@ -969,6 +1169,7 @@ export function createPlayerActionsOverview({
           if (version !== renderVersion || !dialog.isConnected) return;
           updateLoadingProgress(92, 'Rendering view…');
           await new Promise((resolve) => setTimeout(resolve, 0));
+          if (version !== renderVersion || !dialog.isConnected) return;
           const gcd = estimatePlayerGcd(fights, report, selectedPlayer);
           if (isDotTimelineView) {
             const dotNames = new Set(PLAYER_ACTION_DOT_STATUS_FAMILIES_BY_JOB.get(player?.job)?.flat() ?? []);
@@ -1001,12 +1202,20 @@ export function createPlayerActionsOverview({
               ? `${selectedPlayer} (${player?.job ?? 'unknown job'}) · DoTs on ${bossSelect.value || 'no matching boss'}.`
             : isDeathView
               ? `${selectedPlayer} (${player?.job ?? 'unknown job'}) · deaths they were raised from.`
+            : isForsakenAsylumView || isCodyPracticeView || isGi3View
+              ? ''
+            : isVwCaressView
+              ? `${selectedPlayer} (WHM) · VW Caress, 8:00–8:40.`
             : isLj1RaptureView
               ? `${selectedPlayer} (WHM) · LJ1 Rapture, 0:50–1:15.`
             : metric === 'gcd'
             ? `${selectedPlayer} (${player?.job ?? 'unknown job'}) · ${formatPlayerGcdSummary(gcd)}.`
             : `${selectedPlayer} (${player?.job ?? 'unknown job'}) · DoT uptime by phase.`;
-          results.replaceChildren(isForsakenLiliesView
+          const liveResults = isCodyPracticeView
+            ? createCodyPracticeView(report, fights, selectedPlayer, gcd)
+            : isGi3View
+              ? createGi3ActionsTimeline(report, fights, selectedPlayer, gcd)
+            : isForsakenLiliesView
             ? createForsakenLiliesTimeline(
               report,
               fights,
@@ -1041,6 +1250,10 @@ export function createPlayerActionsOverview({
             )
             : isDeathView
               ? createDeathRaiseTracker(report, fights, selectedPlayer, player?.job)
+              : isForsakenAsylumView
+                ? createForsakenAsylumTable(report, fights, selectedPlayer)
+              : isVwCaressView
+                ? createVwCaressTimeline(report, fights, selectedPlayer, gcd)
               : isLj1RaptureView
                 ? createLj1RaptureTimeline(report, fights, selectedPlayer)
               : isDotTimelineView
@@ -1048,13 +1261,37 @@ export function createPlayerActionsOverview({
                   report, fights, selectedPlayer, player?.job, bossSelect.value,
                   Number(zoomInput.value), phaseAnchorSelect.value,
                 )
-                : createUptimeByPhaseTable(report, fights, selectedPlayer, gcd, metric));
+                : createUptimeByPhaseTable(report, fights, selectedPlayer, gcd, metric);
+          if (reloadPreview?.parentNode === results && !reloadPreview.classList.contains('fading')
+            && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            results.style.minHeight = `${reloadPreview.offsetHeight}px`;
+            results.replaceChildren(liveResults, reloadPreview);
+            results.classList.add('preview-crossfade');
+            reloadPreview.classList.add('fading');
+            const fade = reloadPreview.animate([{ opacity: 1 }, { opacity: 0 }], {
+              duration: 180,
+              easing: 'ease-out',
+            });
+            void fade.finished.finally(() => {
+              reloadPreview.remove();
+              results.classList.remove('preview-crossfade');
+              results.style.removeProperty('min-height');
+            });
+          } else {
+            results.replaceChildren(liveResults);
+          }
+          saveView();
+          saveAnalyzerPreview(
+            report, selectedPlayer, viewSelect.value, testData, liveResults,
+            reportSpecialHardcodedViewStates.get(report.code),
+          );
           updateLoadingProgress(100, 'Ready');
           setTimeout(() => {
             if (version === renderVersion) hideLoadingProgress();
           }, 350);
         } catch (error) {
           if (version !== renderVersion || !dialog.isConnected) return;
+          reloadPreview?.remove();
           hideLoadingProgress();
           status.textContent = `Could not load this view: ${error.message}`;
         }
@@ -1105,9 +1342,11 @@ export function createPlayerActionsOverview({
         if (viewSelect.value === 'mitigation-timeline') void render();
       });
       content.replaceChildren(controls, status, progressPanel, results);
+      if (reloadPreview) results.append(reloadPreview);
       saveView();
       void render();
     } catch (error) {
+      reloadPreview?.remove();
       loading.textContent = `Could not load special views: ${error.message}`;
     }
   }
@@ -1345,6 +1584,275 @@ export function createPlayerActionsOverview({
     track.append(line, label);
   }
 
+  function createCodyPracticeView(report, fights, playerName, gcd) {
+    const view = document.createElement('div');
+    view.className = 'whm-practice-view';
+    const sections = [
+      ['LJ1 Rapture', createLj1RaptureTimeline(report, fights, playerName)],
+      ['Forsaken Asylum', createForsakenAsylumTable(report, fights, playerName)],
+      ['VW Caress', createVwCaressTimeline(report, fights, playerName, gcd)],
+    ];
+    const gi3 = ['GI3 Raptures and Medica 3s', createGi3ActionsTimeline(report, fights, playerName, gcd)];
+    for (const [title, content] of [sections[0], gi3, ...sections.slice(1)]) {
+      const section = document.createElement('section');
+      const heading = document.createElement('h4');
+      heading.textContent = title;
+      section.append(heading, content);
+      view.append(section);
+    }
+    view.append(createPracticeSummary(report, fights, sections));
+    return view;
+  }
+
+  function createGi3ActionsTimeline(report, fights, playerName, gcd) {
+    const pixelsPerSecond = 15;
+    const rows = document.createElement('div');
+    rows.className = 'player-actions-rows';
+    const abilityFilter = { selectedAbilityIds: new Set([16534, 37010]), hideUnhighlighted: false };
+    for (const fight of [...fights].sort((first, second) => Number(first.id) - Number(second.id))) {
+      const state = getFightDetails().get(`${report.code}:${fight.id}`);
+      const phaseStarts = resolveEncounterPhaseStarts(
+        DANCING_MAD_ENCOUNTER_NAME, fight, state?.phaseReferenceEvents ?? [],
+      );
+      const anchorMs = phaseStarts.get(1);
+      const startMs = anchorMs + 176_000;
+      const endMs = phaseStarts.get(2);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs)
+        || endMs <= startMs || getFightDuration(fight) < endMs) continue;
+      const row = createPlayerActionsPullRow(
+        report, fight, playerName, startMs, endMs, anchorMs, abilityFilter, gcd, true,
+      );
+      row.style.setProperty('--player-actions-track-width',
+        `${((endMs - startMs) / 1000) * pixelsPerSecond}px`);
+      rows.append(row);
+    }
+    if (!rows.childElementCount) {
+      const empty = document.createElement('p');
+      empty.className = 'player-actions-empty';
+      empty.textContent = 'No pulls reached P2 Begin.';
+      rows.append(empty);
+    }
+    return rows;
+  }
+
+  function createPracticeSummary(report, fights, sections) {
+    const section = document.createElement('section');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Summary';
+    const table = document.createElement('table');
+    table.className = 'special-views-table whm-practice-summary';
+    const header = table.createTHead().insertRow();
+    for (const title of ['Pull', ...sections.map(([name]) => name)]) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = title;
+      header.append(th);
+    }
+    const sources = sections.map(([, content]) => new Map(
+      [...content.querySelectorAll('[data-practice-pull]')].map((row) => [row.dataset.practicePull, row]),
+    ));
+    const body = table.createTBody();
+    const lj1 = getDancingMadMechanics().find((entry) => Number(entry.phase) === 1 && entry.mechanic === 'LJ1');
+    for (const fight of fights) {
+      const state = getFightDetails().get(`${report.code}:${fight.id}`);
+      const phaseStarts = resolveEncounterPhaseStarts(
+        DANCING_MAD_ENCOUNTER_NAME, fight, state?.phaseReferenceEvents ?? [],
+      );
+      const lj1Ms = lj1 ? getEncounterRelativeTimestamp(lj1, phaseStarts) : NaN;
+      if (!Number.isFinite(lj1Ms) || getFightDuration(fight) < lj1Ms) continue;
+      const row = body.insertRow();
+      const name = document.createElement('th');
+      name.scope = 'row';
+      name.textContent = `Pull ${fight.id}`;
+      row.append(name);
+      for (const source of sources) {
+        const cell = row.insertCell();
+        const original = source.get(String(fight.id));
+        const check = original?.querySelector('.lj1-rapture-result');
+        if (!check) continue;
+        const trigger = document.createElement('span');
+        trigger.className = 'whm-practice-preview-trigger';
+        trigger.tabIndex = 0;
+        trigger.setAttribute('aria-label', check.getAttribute('aria-label'));
+        trigger.append(check.cloneNode());
+        const preview = document.createElement('div');
+        preview.className = 'whm-practice-preview';
+        preview.setAttribute('aria-hidden', 'true');
+        if (original.tagName === 'TR') {
+          const previewTable = original.closest('table').cloneNode(false);
+          previewTable.append(original.closest('table').tHead.cloneNode(true));
+          const previewRow = original.cloneNode(true);
+          previewRow.removeAttribute('tabindex');
+          previewTable.createTBody().append(previewRow);
+          preview.append(previewTable);
+        } else {
+          preview.append(original.querySelector('[class$="-track-wrap"]').cloneNode(true));
+        }
+        const positionPreview = () => {
+          const anchor = trigger.getBoundingClientRect();
+          const halfWidth = preview.offsetWidth / 2;
+          const center = anchor.left + anchor.width / 2;
+          const viewportWidth = document.documentElement.clientWidth;
+          const constrainedCenter = Math.max(halfWidth + 8, Math.min(center, viewportWidth - halfWidth - 8));
+          preview.style.setProperty('--preview-shift', `${constrainedCenter - center}px`);
+        };
+        trigger.addEventListener('mouseenter', positionPreview);
+        trigger.addEventListener('focus', positionPreview);
+        trigger.append(preview);
+        cell.append(trigger);
+      }
+    }
+    section.append(heading, table);
+    return section;
+  }
+
+  function createForsakenAsylumTable(report, fights, playerName) {
+    const forsaken = getDancingMadMechanics().find((entry) => Number(entry.phase) === 2 && entry.mechanic === 'For');
+    const results = [];
+    if (forsaken) {
+      const isForsakenAsylum = (entry) => entry.ability === 'Asylum'
+        && Number(entry.phase) === 2
+        && Number(entry.startElapsedSeconds) <= forsaken.elapsedSeconds
+        && Number(entry.endElapsedSeconds) >= forsaken.elapsedSeconds;
+      const slots = new Set(getDancingMadMitigations().filter(isForsakenAsylum)
+        .map((entry) => entry.assignedTo));
+      for (const fight of fights) {
+        const state = getFightDetails().get(`${report.code}:${fight.id}`);
+        if (!state) continue;
+        for (const slot of slots) {
+          for (const result of evaluatePartySlotMitigations(fight, state, slot)) {
+            if (result.player.name === playerName && isForsakenAsylum(result.mitigation)) {
+              results.push({ fight, result });
+            }
+          }
+        }
+      }
+    }
+    if (results.length) {
+      results.sort((first, second) => Number(first.fight.id) - Number(second.fight.id));
+      const strip = document.createElement('div');
+      strip.className = 'mitigation-overview-strip';
+      strip.append(createMitigationHistoryCard(report, results[0].result.mitigation, results, ({ fight, result }) => {
+        const state = getFightDetails().get(`${report.code}:${fight.id}`);
+        const minimum = result.startMs - 3000;
+        const maximum = result.endMs + 3000;
+        const met = (state?.mitigationCasts ?? []).some((cast) => {
+          const time = Number(cast.timestamp) - Number(fight.startTime);
+          return Number(cast.abilityId) === Number(result.mitigation.abilityId)
+            && (cast.source === playerName || cast.sourceId === result.player.id)
+            && time >= minimum && time <= maximum;
+        });
+        return createPracticeTimingCheck(fight, 'Forsaken Asylum', met,
+          `Asylum cast between ${formatPreciseFightDuration(minimum)} and ${formatPreciseFightDuration(maximum)}`);
+      }));
+      return strip;
+    }
+    const empty = document.createElement('p');
+    empty.className = 'special-views-empty';
+    empty.textContent = 'No pulls reached a Forsaken Asylum window for this player.';
+    return empty;
+  }
+
+  function createPracticeTimingCheck(fight, name, met, windowLabel) {
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'lj1-rapture-result';
+    check.checked = met;
+    check.disabled = true;
+    check.setAttribute('aria-label', `Pull ${fight.id} ${name} requirement ${met ? 'met' : 'not met'}`);
+    check.title = windowLabel;
+    return check;
+  }
+
+  function createVwCaressTimeline(report, fights, playerName, gcd) {
+    const startMs = 480_000;
+    const endMs = 520_000;
+    const durationMs = endMs - startMs;
+    const wind = getDancingMadMechanics().find((entry) => entry.mechanic === 'BoA (Wind)');
+    const scroller = document.createElement('div');
+    scroller.className = 'lj1-rapture-scroll';
+    const rows = document.createElement('div');
+    rows.className = 'lj1-rapture-rows';
+    for (const fight of fights) {
+      const visibleEndMs = Math.min(endMs, getFightDuration(fight));
+      if (visibleEndMs <= startMs) continue;
+      const state = getFightDetails().get(`${report.code}:${fight.id}`);
+      const row = document.createElement('section');
+      row.className = 'lj1-rapture-row';
+      const identity = document.createElement('div');
+      identity.className = 'special-views-lucid-pull';
+      const pullNumber = document.createElement('strong');
+      pullNumber.textContent = `Pull ${fight.id}`;
+      identity.append(pullNumber, createBestPullBadge(fight));
+      const trackWrap = document.createElement('div');
+      trackWrap.className = 'vw-caress-track-wrap';
+      const track = document.createElement('div');
+      track.className = 'player-actions-track lj1-rapture-track vw-caress-track';
+      const metrics = calculatePlayerActionUptimeMetrics(fight, state, playerName, gcd, startMs, visibleEndMs);
+      for (const [kind, label, windows] of [
+        ['downtime', 'GCD downtime', metrics.gcdDowntimeWindows],
+        ['dead', 'Dead', metrics.deadWindows],
+      ]) {
+        for (const [windowStart, windowEnd] of windows) {
+          const from = Math.max(startMs, windowStart);
+          const to = Math.min(visibleEndMs, windowEnd);
+          if (to <= from) continue;
+          const region = document.createElement('span');
+          region.className = `player-actions-gcd-region ${kind}`;
+          region.style.left = `${((from - startMs) / durationMs) * 100}%`;
+          region.style.width = `${((to - from) / durationMs) * 100}%`;
+          region.title = `${label} · ${formatPreciseFightDuration(from)}–${formatPreciseFightDuration(to)}`;
+          track.append(region);
+        }
+      }
+      const phaseStarts = resolveEncounterPhaseStarts(
+        DANCING_MAD_ENCOUNTER_NAME, fight, state?.phaseReferenceEvents ?? [],
+      );
+      const windMs = wind ? getEncounterRelativeTimestamp(wind, phaseStarts) : NaN;
+      let qualifyingCaress = false;
+      for (const action of state?.actionCasts ?? []) {
+        if (action.source !== playerName || action.eventType !== 'cast') continue;
+        const ability = String(action.ability).trim().toLowerCase();
+        if (ability !== 'temperance' && ability !== 'divine caress') continue;
+        const elapsedMs = Number(action.timestamp) - Number(fight.startTime);
+        if (ability === 'divine caress' && elapsedMs >= windMs && elapsedMs <= visibleEndMs) {
+          qualifyingCaress = true;
+        }
+        if (!Number.isFinite(elapsedMs) || elapsedMs < startMs || elapsedMs > visibleEndMs) continue;
+        const marker = document.createElement('span');
+        marker.className = 'player-actions-marker';
+        marker.classList.add(getPlayerActionMarkerCategory(action));
+        marker.style.left = `${((elapsedMs - startMs) / durationMs) * 100}%`;
+        marker.style.zIndex = '4';
+        marker.append(createPlayerActionIcon(action, elapsedMs));
+        track.append(marker);
+      }
+      identity.prepend(createPracticeTimingCheck(fight, 'VW Caress', qualifyingCaress,
+        'Divine Caress cast between BoA (Wind) and 8:40'));
+      if (Number.isFinite(windMs) && visibleEndMs >= windMs
+        && (qualifyingCaress || visibleEndMs === endMs)) row.dataset.practicePull = String(fight.id);
+      appendSpecialTimelineMechanicTicks(track, fight, state, durationMs, startMs, visibleEndMs, true);
+      for (const [kind, label] of [['start', '8:00'], ['end', '8:40']]) {
+        const endpoint = document.createElement('span');
+        endpoint.className = `lj1-rapture-endpoint ${kind}`;
+        endpoint.textContent = label;
+        track.append(endpoint);
+      }
+      appendCroppedTimelineHoverTime(track, startMs, durationMs);
+      trackWrap.append(track);
+      row.append(identity, trackWrap);
+      rows.append(row);
+    }
+    if (!rows.childElementCount) {
+      const empty = document.createElement('p');
+      empty.className = 'special-views-empty';
+      empty.textContent = 'No pulls reached the 8:00–8:40 window.';
+      rows.append(empty);
+    }
+    scroller.append(rows);
+    return scroller;
+  }
+
   function createLj1RaptureTimeline(report, fights, playerName) {
     const scroller = document.createElement('div');
     scroller.className = 'lj1-rapture-scroll';
@@ -1352,7 +1860,7 @@ export function createPlayerActionsOverview({
     rows.className = 'lj1-rapture-rows';
     const legend = document.createElement('div');
     legend.className = 'lj1-rapture-legend';
-    legend.innerHTML = '<span class="plenary">Plenary Indulgence (10s)</span><span class="reference">1:10 reference</span>';
+    legend.innerHTML = `<span class="plenary">Plenary Indulgence (${LJ1_RAPTURE_PLENARY_DURATION_MS / 1000}s)</span><span class="reference">1:10 reference</span>`;
     rows.append(legend);
     let visiblePulls = 0;
 
@@ -1419,6 +1927,7 @@ export function createPlayerActionsOverview({
         ? `${qualifyingHeal.ability} landed during Plenary between LJ1 and 1:10 · ${formatPreciseFightDuration(qualifyingHeal.elapsedMs)}`
         : 'No Rapture, Medica, or Medica III landed during Plenary between LJ1 and 1:10';
       identity.append(result, pullNumber, createBestPullBadge(fight));
+      row.dataset.practicePull = String(fight.id);
 
       const trackWrap = document.createElement('div');
       trackWrap.className = 'lj1-rapture-track-wrap';
@@ -1934,6 +2443,9 @@ export function createPlayerActionsOverview({
     const selectedMitigations = getDancingMadMitigations().filter((mitigation) => (
       mitigation.ability === abilityName
     ));
+    const abilityIds = new Set(selectedMitigations.map((mitigation) => Number(mitigation.abilityId)));
+    const effectMs = MITIGATION_EFFECT_SECONDS.get(abilityName) * 1000;
+    const cooldownMs = getMitigationCooldowns().get(abilityName) * 1000;
 
     for (const fight of fights) {
       const state = getFightDetails().get(`${report.code}:${fight.id}`);
@@ -2002,18 +2514,31 @@ export function createPlayerActionsOverview({
       }
 
       appendSpecialTimelineMechanicTicks(track, fight, state, durationMs, anchorMs);
-      const abilityIds = new Set(selectedMitigations.map((mitigation) => Number(mitigation.abilityId)));
-      const casts = (state?.mitigationCasts ?? [])
-        .filter((cast) => cast.source === playerName && abilityIds.has(Number(cast.abilityId)))
-        .map((cast) => ({
-          cast,
-          elapsedMs: Number(cast.timestamp) - Number(fight.startTime),
-        }))
-        .filter(({ elapsedMs }) => elapsedMs >= anchorMs && elapsedMs <= anchorMs + durationMs);
-      for (const { cast, elapsedMs } of casts) {
+      for (const cast of state?.mitigationCasts ?? []) {
+        if (cast.source !== playerName || !abilityIds.has(Number(cast.abilityId))) continue;
+        const elapsedMs = Number(cast.timestamp) - Number(fight.startTime);
+        const usageMs = elapsedMs - anchorMs;
+        if (!Number.isFinite(usageMs) || usageMs > durationMs) continue;
+
+        for (const [kind, startMs, endMs] of [
+          ['effect', usageMs, usageMs + effectMs],
+          ['cooldown', usageMs + effectMs, usageMs + cooldownMs],
+        ]) {
+          const start = Math.max(0, startMs);
+          const end = Math.min(durationMs, endMs);
+          if (!(end > start)) continue;
+          const range = document.createElement('span');
+          range.className = `special-views-mitigation-span ${kind}`;
+          range.style.left = `${(start / durationMs) * 100}%`;
+          range.style.width = `${((end - start) / durationMs) * 100}%`;
+          range.title = `${abilityName} ${kind} · ${formatPreciseFightDuration(startMs + anchorMs)}–${formatPreciseFightDuration(endMs + anchorMs)}`;
+          track.append(range);
+        }
+
+        if (usageMs < 0) continue;
         const tick = document.createElement('span');
         tick.className = 'special-views-mitigation-cast';
-        tick.style.left = `${((elapsedMs - anchorMs) / durationMs) * 100}%`;
+        tick.style.left = `${(usageMs / durationMs) * 100}%`;
         tick.title = `${abilityName} · ${formatPreciseFightDuration(elapsedMs)}`;
         tick.setAttribute('aria-label', tick.title);
         track.append(tick);
@@ -2540,7 +3065,9 @@ export function createPlayerActionsOverview({
     return previous[1];
   }
 
-  function appendSpecialTimelineMechanicTicks(track, fight, state, durationMs, anchorMs = 0) {
+  function appendSpecialTimelineMechanicTicks(
+    track, fight, state, durationMs, anchorMs = 0, fightEndMs = Infinity, showFightTime = false,
+  ) {
     const phaseStarts = resolveEncounterPhaseStarts(
       DANCING_MAD_ENCOUNTER_NAME,
       fight,
@@ -2549,11 +3076,12 @@ export function createPlayerActionsOverview({
     let visibleMechanicIndex = 0;
     for (const mechanic of getDancingMadMechanics()) {
       const elapsedMs = getEncounterRelativeTimestamp(mechanic, phaseStarts) - anchorMs;
-      if (!Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs > durationMs) continue;
+      if (!Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs > durationMs
+        || elapsedMs + anchorMs > fightEndMs) continue;
       const tick = document.createElement('span');
       tick.className = `special-views-mechanic-tick label-tier-${visibleMechanicIndex % 2}`;
       tick.style.left = `${(elapsedMs / durationMs) * 100}%`;
-      tick.title = `${mechanic.mechanic} · ${formatPreciseFightDuration(elapsedMs)}`;
+      tick.title = `${mechanic.mechanic} · ${formatPreciseFightDuration(showFightTime ? elapsedMs + anchorMs : elapsedMs)}`;
       tick.setAttribute('aria-label', tick.title);
       const label = document.createElement('span');
       label.className = 'special-views-mechanic-label';
@@ -2765,7 +3293,9 @@ export function createPlayerActionsOverview({
     const results = document.createElement('div');
     results.className = 'player-actions-ability-results';
     results.setAttribute('role', 'listbox');
+    results.tabIndex = -1;
     results.hidden = true;
+    const resultToggles = new Map();
   
     const positionResults = () => {
       if (results.hidden || !searchWrap.isConnected) return;
@@ -2803,9 +3333,12 @@ export function createPlayerActionsOverview({
     const hideResults = () => {
       results.hidden = true;
       results.replaceChildren();
+      resultToggles.clear();
     };
     const renderResults = () => {
+      if (!searchWrap.contains(document.activeElement)) return;
       const matches = rankPlayerActionAbilities(abilityCatalog, searchInput.value).slice(0, 30);
+      resultToggles.clear();
       results.replaceChildren(...matches.map((ability) => {
         const option = document.createElement('div');
         option.className = 'player-actions-ability-result';
@@ -2816,17 +3349,25 @@ export function createPlayerActionsOverview({
         choice.append(createAbilityImage(ability), ability.name);
         choice.addEventListener('click', () => {
           searchInput.value = ability.name;
-          hideResults();
           searchInput.focus();
+          hideResults();
         });
         const add = document.createElement('button');
         add.type = 'button';
         add.className = 'player-actions-ability-result-add';
-        add.textContent = '+';
-        add.title = `Add ${ability.name}`;
-        add.setAttribute('aria-label', `Add ${ability.name}`);
+        const updateToggle = () => {
+          const selected = selectedAbilityIds.has(ability.id);
+          option.setAttribute('aria-selected', String(selected));
+          add.classList.toggle('remove', selected);
+          add.textContent = selected ? '×' : '+';
+          add.title = `${selected ? 'Remove' : 'Add'} ${ability.name}`;
+          add.setAttribute('aria-label', add.title);
+        };
+        resultToggles.set(ability.id, updateToggle);
+        updateToggle();
         add.addEventListener('click', () => {
-          selectedAbilityIds.add(ability.id);
+          if (selectedAbilityIds.has(ability.id)) selectedAbilityIds.delete(ability.id);
+          else selectedAbilityIds.add(ability.id);
           visibilityCheckbox.disabled = false;
           renderSelected();
           onChange();
@@ -2839,8 +3380,14 @@ export function createPlayerActionsOverview({
     };
     searchInput.addEventListener('input', renderResults);
     searchInput.addEventListener('focus', renderResults);
-    searchInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') hideResults();
+    searchWrap.addEventListener('focusout', (event) => {
+      if (!searchWrap.contains(event.relatedTarget)) hideResults();
+    });
+    searchWrap.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !results.hidden) {
+        searchInput.focus();
+        hideResults();
+      }
     });
     searchWrap.append(searchInput, results);
     const visibilityLabel = document.createElement('label');
@@ -2855,11 +3402,15 @@ export function createPlayerActionsOverview({
     selectedList.className = 'player-actions-selected-abilities';
   
     const renderSelected = () => {
-      const selected = abilityCatalog.filter((ability) => selectedAbilityIds.has(ability.id));
+      for (const updateToggle of resultToggles.values()) updateToggle();
+      const selected = [...selectedAbilityIds].map((id) => (
+        abilityCatalog.find((ability) => ability.id === id) ?? { id, name: `Ability ${id}` }
+      ));
       selectedList.replaceChildren(...selected.map((ability) => {
         const item = document.createElement('span');
         item.className = 'player-actions-selected-ability';
-        item.append(createAbilityImage(ability), ability.name);
+        if (ability.icon) item.append(createAbilityImage(ability));
+        item.append(ability.name);
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = '×';
@@ -2901,7 +3452,7 @@ export function createPlayerActionsOverview({
     ));
     section.append(heading, form, selectedList);
     renderSelected();
-    return section;
+    return { section, renderSelected };
   }
   
   function createPlayerActionsControlLabel(text) {
@@ -3749,27 +4300,27 @@ export function createPlayerActionsOverview({
     trackWrap.className = 'player-actions-track-wrap';
     const track = document.createElement('div');
     track.className = 'player-actions-track';
+    const appendRegion = (regionType, regionLabel, [regionStartMs, regionEndMs]) => {
+      const clippedStartMs = Math.max(startMs, regionStartMs);
+      const clippedEndMs = Math.min(endMs, regionEndMs);
+      if (clippedEndMs <= clippedStartMs) return;
+      const region = document.createElement('span');
+      region.className = `player-actions-gcd-region ${regionType}`;
+      region.style.left = `${((clippedStartMs - startMs) / (endMs - startMs)) * 100}%`;
+      region.style.width = `${((clippedEndMs - clippedStartMs) / (endMs - startMs)) * 100}%`;
+      region.title = `${regionLabel} · ${formatPreciseFightDuration(clippedStartMs - displayAnchorMs)}–${formatPreciseFightDuration(clippedEndMs - displayAnchorMs)}`;
+      track.append(region);
+    };
     if (showGcdDowntime) {
-      const appendRegion = (regionType, regionLabel, [regionStartMs, regionEndMs]) => {
-        const region = document.createElement('span');
-        region.className = `player-actions-gcd-region ${regionType}`;
-        const clippedStartMs = Math.max(startMs, regionStartMs);
-        const clippedEndMs = Math.min(endMs, regionEndMs);
-        if (clippedEndMs <= clippedStartMs) return;
-        region.style.left = `${((clippedStartMs - startMs) / (endMs - startMs)) * 100}%`;
-        region.style.width = `${((clippedEndMs - clippedStartMs) / (endMs - startMs)) * 100}%`;
-        region.title = `${regionLabel} · ${formatPreciseFightDuration(clippedStartMs - displayAnchorMs)}–${formatPreciseFightDuration(clippedEndMs - displayAnchorMs)}`;
-        track.append(region);
-      };
       for (const window of uptimeMetrics.gcdDowntimeWindows) {
         appendRegion('downtime', 'GCD downtime', window);
       }
-      for (const window of uptimeMetrics.untargetableWindows) {
-        appendRegion('untargetable', 'Untargetable', window);
-      }
-      for (const window of uptimeMetrics.deadWindows) {
-        appendRegion('dead', 'Dead', window);
-      }
+    }
+    for (const window of uptimeMetrics.untargetableWindows) {
+      appendRegion('untargetable', 'Untargetable', window);
+    }
+    for (const window of uptimeMetrics.deadWindows) {
+      appendRegion('dead', 'Dead', window);
     }
     const playerActions = (state?.actionCasts ?? []).filter((cast) => cast.source === playerName);
     const { visibleActions, castSpans } = pairPlayerActionEvents(playerActions);
@@ -4021,6 +4572,7 @@ export function createPlayerActionsOverview({
   
   return {
     clearSpecialHardcodedViewState,
+    getAnalyzerSelection: (reportCode) => reportSpecialHardcodedViewStates.get(reportCode),
     createPlayerActionTimelinePreview,
     showReportPlayerActionsOverview,
     showSpecialHardcodedViews,
